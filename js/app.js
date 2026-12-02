@@ -91,6 +91,28 @@
   // ---------- pieces ----------
   const steps = n => `<div class="steps" role="img" aria-label="Шаг ${n} из 5">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</div>`;
   const bar = (backTo, backLabel, primary) => `<div class="bar"><a class="btn ghost" href="#${backTo}">${backLabel}</a>${primary || ''}</div>`;
+  const WIZ = [
+    ['city', 'Город', 'Покажем мам и прогулки рядом с вами. Работает в любом городе России.'],
+    ['area', 'Район или ЖК', 'Другие мамы видят только район, а во время прогулки — зону: двор, парк или набережную. Адрес мы не спрашиваем.'],
+    ['child', 'Возраст ребёнка', 'С ровесниками проще гулять: похожий режим сна и одни и те же площадки.'],
+    ['about', 'О себе', 'Имя и интересы помогают начать разговор. Их видят только проверенные мамы.'],
+    ['verify', 'Проверка', 'Короткое видеоселфи защищает от фейков: в приложении только настоящие мамы.']
+  ];
+  // Form (wizard): step list on the left from 768px, the form on the right. Edits after sign-up are a plain Form page.
+  const wizard = (n, inner, cls = '') => {
+    if (S.onboarded && [1, 2, 4].includes(n)) return `<div class="scr form has-bar ${cls}">${inner}</div>`;
+    const list = WIZ.map(([id, t], i) => {
+      const k = i + 1, st = k < n ? 'done' : k === n ? 'now' : '';
+      const body = `<span class="num">${k < n ? I.check : k}</span><span>${t}</span>`;
+      return `<li class="${st}">${k < n ? `<a href="#${id}">${body}</a>` : `<span class="li" ${k === n ? 'aria-current="step"' : ''}>${body}</span>`}</li>`;
+    }).join('');
+    return `<div class="wiz"><aside class="wiz-side" aria-label="Шаги регистрации">
+      <a class="brand" href="#welcome"><span class="brand-mark" aria-hidden="true"></span>Мама рядом</a>
+      <ol class="wiz-steps">${list}</ol>
+      <div class="wiz-why"><h2>Зачем этот шаг</h2><p>${WIZ[n - 1][2]}</p></div>
+      <p class="wiz-foot">${I.shield}<span>Без адреса и фото детей. Каждую маму проверяет модератор.</span></p>
+    </aside><div class="wiz-main"><div class="scr wizard has-bar ${cls}">${inner}</div></div></div>`;
+  };
   const barAct = (act, label, primary) => `<div class="bar"><button class="btn ghost" data-act="${act}">${label}</button>${primary}</div>`;
   const chipGroup = (id, label, items, isOn, act, req) => `<div class="field"><span class="lbl" id="${id}-lbl">${label}${req ? ' <span class="req" aria-hidden="true">*</span>' : ' <span class="opt">(необязательно)</span>'}</span>
     <div class="chips" role="group" aria-labelledby="${id}-lbl" id="${id}">${items.map(([v, l]) => `<button class="chip ${isOn(v) ? 'on' : ''}" data-act="${act}" data-v="${esc(v)}" aria-pressed="${isOn(v)}">${esc(l)}</button>`).join('')}</div></div>`;
@@ -222,15 +244,15 @@
     if (!nq) {
       const pop = D.popular.map(n => D.cities.find(c => c.name === n));
       const rest = D.cities.slice().sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-      return `<h2 class="sec">Популярные</h2><div class="group">${pop.map(cityRow).join('')}</div>
-        <h2 class="sec">Все города <span>${D.cities.length}</span></h2><div class="group">${rest.map(cityRow).join('')}</div>
+      return `<h2 class="sec">Популярные</h2><div class="group multi">${pop.map(cityRow).join('')}</div>
+        <h2 class="sec">Все города <span>${D.cities.length}</span></h2><div class="group multi">${rest.map(cityRow).join('')}</div>
         <p class="hint" style="margin-top:16px">Нет вашего города? Введите его название в поиске, и его можно будет выбрать.</p>`;
     }
     const hits = D.cities.filter(c => norm(c.name).includes(nq) || norm(c.region).includes(nq))
       .sort((a, b) => (norm(b.name).startsWith(nq) - norm(a.name).startsWith(nq)) || a.name.localeCompare(b.name, 'ru'));
     const custom = `<button class="row link" data-act="pick-custom" data-name="${esc(q.trim())}"><span class="grow"><h3>Выбрать «${esc(q.trim())}»</h3><p>Другой город</p></span>${chev}</button>`;
     return hits.length
-      ? `<h2 class="sec">Найдено <span>${hits.length}</span></h2><div class="group">${hits.map(cityRow).join('')}${custom}</div>`
+      ? `<h2 class="sec">Найдено <span>${hits.length}</span></h2><div class="group multi">${hits.map(cityRow).join('')}${custom}</div>`
       : `<div class="group"><div class="empty"><h3>Такого города нет в списке</h3><p>Выберите его вручную: мы покажем мам из вашего города, когда они появятся.</p>
           <div class="row-btns"><button class="btn sm" data-act="pick-custom" data-name="${esc(q.trim())}">Выбрать «${esc(q.trim())}»</button><button class="btn sm ghost" data-act="clear-search">Очистить поиск</button></div></div></div>`;
   };
@@ -248,7 +270,66 @@
   // ---------- views ----------
   const V = {};
 
-  V.welcome = () => `<div class="welcome">
+  const HOW = [
+    ['Укажите город и район', 'Покажем мам с малышами того же возраста, которые живут или гуляют рядом.'],
+    ['Начните прогулку', 'Мамы рядом получат уведомление и увидят зону: двор, парк или набережную. Точное место никто не видит.'],
+    ['Встретьтесь и гуляйте снова', 'Договоритесь о месте в чате, а после прогулки отметьте встречу и позовите гулять ещё раз.']
+  ];
+  const SAFE = [
+    [I.shield, 'Только проверенные мамы', 'Каждый профиль проходит проверку по видеоселфи. Видео смотрит модератор и удаляет после проверки.'],
+    [I.lock, 'Никаких адресов', 'Мы не спрашиваем адрес. Видны только район и зона прогулки.'],
+    [I.user, 'Дети не на виду', 'Имя и фото ребёнка не нужны: в профиле только возраст.'],
+    [I.chats, 'Жалоба в одно касание', 'Модератор разбирает жалобы в течение суток, заблокировать можно сразу.']
+  ];
+  const FAQ = [
+    ['Можно ли стать невидимой?', 'Да. Выключите «Показывать меня» в профиле: вас найдут только по прогулкам, на которые вы записались.'],
+    ['Кто увидит, где я живу?', 'Никто. Адрес мы не спрашиваем: другие мамы видят только район, а во время прогулки — зону вроде «Парк у пруда».'],
+    ['Как проверяются мамы?', 'По короткому видеоселфи. Его смотрит модератор, после проверки видео удаляется.'],
+    ['В моём районе пока мало мам. Что делать?', 'Позовите соседок: в приложении есть готовое приглашение, его можно отправить в чат дома.'],
+    ['А папы?', 'Знакомство пап в планах. Сначала запускаем и проверяем приложение для мам.']
+  ];
+  const LAND_NAV = [['how', 'Как это работает'], ['safety', 'Безопасность'], ['first30', 'Чек-лист'], ['faq', 'Вопросы']];
+  // Marketing route type: Home / landing (nav, hero, features, proof, offer, FAQ, CTA, footer). From 768px only.
+  const landing = () => `<div class="land">
+    <header class="land-nav">
+      <a class="brand" href="#welcome"><span class="brand-mark" aria-hidden="true"></span>Мама рядом</a>
+      <nav class="land-links" aria-label="Разделы страницы">${LAND_NAV.map(([id, l]) => `<button data-act="jump" data-to="${id}">${l}</button>`).join('')}</nav>
+      <details class="land-menu"><summary>Разделы${chev}</summary><nav aria-label="Разделы страницы">${LAND_NAV.map(([id, l]) => `<button data-act="jump" data-to="${id}">${l}</button>`).join('')}</nav></details>
+      <div class="row-btns"><button class="btn sm ghost" data-act="screens" aria-haspopup="dialog">Экраны прототипа</button><a class="btn sm" href="#city">Начать</a></div>
+    </header>
+    <section class="land-hero">
+      <div class="hero-text">
+        <h1>Найдите маму для прогулки в своём дворе</h1>
+        <p>Мама рядом показывает, кто из мам с малышами того же возраста сейчас гуляет поблизости. Работает в любом городе России.</p>
+        <div class="row-btns"><a class="btn" href="#city">Начать</a><a class="btn ghost" href="#checklist">Открыть чек-лист для новорождённого</a></div>
+        <p class="hint">Без адреса и фото детей. Только проверенные мамы.</p>
+      </div>
+      <div class="hero-art">${welcomeArt()}</div>
+    </section>
+    <section class="land-sec land-how" id="how">
+      <div><h2>Как это работает</h2>
+        <ol class="how">${HOW.map(([t, d]) => `<li><h3>${t}</h3><p>${d}</p></li>`).join('')}</ol></div>
+      <div class="how-shot" aria-hidden="true" inert><div class="map">${mapSvg()}</div><div class="live"><button><span class="pulse"></span>Начать прогулку</button></div></div>
+    </section>
+    <section class="land-band" id="safety">
+      <div class="land-inner"><h2>Безопасность с первого дня</h2>
+        <div class="safe">${SAFE.map(([ic, t, d]) => `<div>${ic}<h3>${t}</h3><p>${d}</p></div>`).join('')}</div></div>
+    </section>
+    <section class="land-sec land-first" id="first30">
+      <div><h2>Первые 30 дней после роддома</h2>
+        <p>Документы, выплаты и врачи — по шагам и с учётом региона. Чек-лист открыт без регистрации.</p>
+        <a class="btn sm" href="#checklist">Открыть чек-лист</a></div>
+      <ul class="group first-list">${D.checklist.flatMap(g => g.items).slice(2, 7).map(it => `<li class="row"><span class="chev">${I.check}</span><span class="grow"><h3>${esc(it.title)}</h3><p>${esc(it.where)}</p></span></li>`).join('')}</ul>
+    </section>
+    <section class="land-sec land-faq" id="faq">
+      <h2>Частые вопросы</h2>
+      <div class="group">${FAQ.map(([q, a]) => `<details class="faq"><summary><span>${q}</span>${chev}</summary><p>${a}</p></details>`).join('')}</div>
+    </section>
+    <section class="land-cta"><h2>Выходите гулять не одна</h2><p>Пять коротких шагов, и вы увидите мам, которые гуляют рядом.</p><a class="btn" href="#city">Начать</a></section>
+    <footer class="land-foot"><p>Мама рядом — кликабельный прототип. Мамы и сообщения вымышлены, данные хранятся только в вашем браузере.</p>
+      <div class="row-btns"><button class="back" data-act="screens" aria-haspopup="dialog">Экраны прототипа</button><a class="back" href="https://github.com/dima36s/mams-tinder" target="_blank" rel="noopener">Открыть код на GitHub</a></div></footer>
+  </div>`;
+  V.welcome = () => mqWide.matches ? landing() : `<div class="welcome">
     <div class="art">${welcomeArt()}</div>
     <div class="body">
       <h1>Мама рядом</h1>
@@ -261,7 +342,7 @@
     </div>
   </div>`;
 
-  V.city = () => `<div class="scr wizard has-bar">
+  V.city = () => wizard(1, `
     ${S.onboarded ? '' : steps(1)}
     <div class="head"><div><h1>Ваш город</h1><p>Выберите город — дальше уточним район.</p></div></div>
     <div class="field" style="margin-top:0"><label for="city-q">Поиск по городу или региону</label>
@@ -269,29 +350,26 @@
     <button class="geo" data-act="geo">${I.locate}Определить по геопозиции</button>
     <div id="geo-msg" aria-live="polite"></div>
     <div id="city-list">${cityList('')}</div>
-    ${bar(S.onboarded ? 'profile' : 'welcome', S.onboarded ? 'Отменить' : 'Назад', '')}
-  </div>`;
+    ${bar(S.onboarded ? 'profile' : 'welcome', S.onboarded ? 'Отменить' : 'Назад', '')}`, 'picker');
 
-  V.area = () => `<div class="scr wizard has-bar">
+  V.area = () => wizard(2, `
     ${S.onboarded ? '' : steps(2)}
     <div class="head"><div><h1>Ваш район или ЖК</h1><p>${esc(cityName())}. Так мы найдём мам, которые гуляют там же, где вы.</p></div></div>
     <div class="field"><label for="area">Район, ЖК или микрорайон <span class="req" aria-hidden="true">*</span></label>
       <input id="area" class="input" data-req="area-err" placeholder="Например, ЖК «Северный» или Заречье" value="${esc(S.area)}" autocomplete="off" aria-required="true" aria-describedby="area-err">
       <p class="err" id="area-err" hidden>Напишите район или ЖК, чтобы мы нашли мам рядом.</p></div>
     <div class="note">${I.lock}<div class="grow">Мы не спрашиваем адрес. Другие мамы видят только район, а во время прогулки — примерную зону: двор, парк или набережную.</div></div>
-    ${bar(S.onboarded ? 'profile' : 'city', S.onboarded ? 'Отменить' : 'Назад', '<button class="btn" data-act="area-next">Сохранить район</button>')}
-  </div>`;
+    ${bar(S.onboarded ? 'profile' : 'city', S.onboarded ? 'Отменить' : 'Назад', '<button class="btn" data-act="area-next">Сохранить район</button>')}`);
 
-  V.child = () => `<div class="scr wizard has-bar">
+  V.child = () => wizard(3, `
     ${steps(3)}
     <div class="head"><div><h1>Сколько малышу?</h1><p>Подберём мам с детьми похожего возраста. Если детей несколько, выберите все варианты.</p></div></div>
     ${chipGroup('kids', 'Возраст ребёнка', D.ages.map(a => [a, a]), v => S.kids.includes(v), 'kid', true)}
     <p class="err" id="kids-err" hidden>Выберите возраст, чтобы мы подобрали мам с детьми того же возраста.</p>
     <div class="note">${I.shield}<div class="grow">Имя и фото ребёнка мы не спрашиваем и никому не показываем.</div></div>
-    ${bar('area', 'Назад', '<button class="btn" data-act="child-next">Сохранить возраст</button>')}
-  </div>`;
+    ${bar('area', 'Назад', '<button class="btn" data-act="child-next">Сохранить возраст</button>')}`);
 
-  V.about = () => `<div class="scr wizard has-bar">
+  V.about = () => wizard(4, `
     ${S.onboarded ? '' : steps(4)}
     <div class="head"><div><h1>Расскажите о себе</h1><p>Это увидят только проверенные мамы.</p></div></div>
     <div class="field"><label for="name">Как вас зовут <span class="req" aria-hidden="true">*</span></label>
@@ -299,18 +377,16 @@
       <p class="err" id="name-err" hidden>Напишите имя, чтобы мамам было как к вам обратиться.</p></div>
     ${chipGroup('interests', 'Что вам интересно', D.interests.map(a => [a, a]), v => S.interests.includes(v), 'interest', false)}
     ${chipGroup('times', 'Когда обычно гуляете', ['Утром', 'Днём', 'Вечером'].map(a => [a, a]), v => S.times.includes(v), 'time', false)}
-    ${S.onboarded ? barAct('about-cancel', 'Отменить', '<button class="btn" data-act="about-next">Сохранить изменения</button>') : bar('child', 'Назад', '<button class="btn" data-act="about-next">Перейти к проверке</button>')}
-  </div>`;
+    ${S.onboarded ? barAct('about-cancel', 'Отменить', '<button class="btn" data-act="about-next">Сохранить изменения</button>') : bar('child', 'Назад', '<button class="btn" data-act="about-next">Перейти к проверке</button>')}`);
 
-  V.verify = () => `<div class="scr wizard has-bar">
+  V.verify = () => wizard(5, `
     ${steps(5)}
     <div class="head"><div><h1>Проверка по видеоселфи</h1><p>Ленту, прогулки и чаты видят только проверенные мамы. Это главное правило безопасности.</p></div></div>
     <div class="selfie ${S.verified ? 'passed' : ''}" id="selfie">${S.verified ? I.check : I.face}</div>
     <div class="meter" id="meter" aria-hidden="true"><i></i></div>
     <p class="hint" id="selfie-hint" style="text-align:center" aria-live="polite">${S.verified ? 'Проверка пройдена.' : 'Нужно 3 секунды: посмотрите в камеру и медленно поверните голову.'}</p>
     <p class="hint" style="margin-top:16px">Видео смотрит только модератор, после проверки оно удаляется. В прототипе камера не включается.</p>
-    ${bar('about', 'Назад', S.verified ? '<button class="btn" data-act="finish">Перейти к мамам рядом</button>' : '<button class="btn" data-act="record" id="rec-btn">Записать видеоселфи</button>')}
-  </div>`;
+    ${bar('about', 'Назад', S.verified ? '<button class="btn" data-act="finish">Перейти к мамам рядом</button>' : '<button class="btn" data-act="record" id="rec-btn">Записать видеоселфи</button>')}`);
 
   V.home = () => {
     const z = S.walking ? zoneById(S.walking.zone) : null;
@@ -353,17 +429,33 @@
     };
     const body = list.length ? days.map(d => `<p class="day">${dayLabel(d)}</p><div class="group">${list.filter(w => w.day === d).map(walkItem).join('')}</div>`).join('')
       : `<div class="group"><div class="empty"><h3>${empties[tab][0]}</h3><p>${empties[tab][1]}</p>${empties[tab][2]}</div></div>`;
-    return `<div class="scr">
+    const mine = allWalks().filter(w => S.going.includes(w.id) || w.host === 'me').sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
+    const out = D.walkingNow.filter(w => !S.blocked.includes(w.mom)).length;
+    // Inbox page with a summary rail from 1280px; on smaller screens the rail is hidden and «Мои» covers the same list.
+    const rail = `<aside class="rail" aria-label="Коротко о ваших прогулках">
+      <section class="panel"><h2>Вы идёте</h2>${mine.length
+        ? `<ul class="rail-list">${mine.slice(0, 3).map(w => `<li><b>${esc(dayLabel(w.day))}, ${esc(w.time)}</b><span>${esc(w.title)}</span><a href="#chat-g-${w.id}">Открыть чат прогулки</a></li>`).join('')}</ul>`
+        : '<p>Запишитесь на прогулку, и она появится здесь вместе с чатом участниц.</p>'}</section>
+      <section class="panel"><h2>Сейчас на улице</h2><p>${out ? `${out} ${plural(out, ['мама гуляет', 'мамы гуляют', 'мам гуляют'])} в районе «${esc(S.area)}».` : 'Сейчас в районе никто не гуляет.'} Можно выйти к ним без записи.</p><a class="btn sm ghost" href="#home">Открыть карту района</a></section>
+      <div class="note">${I.shield}<div class="grow">Первую встречу назначайте днём в людном месте.</div></div>
+    </aside>`;
+    return `<div class="scr wide"><div class="with-rail"><div class="rail-main">
       <div class="head"><div><h1>Прогулки</h1><p>${esc(S.area)}, ${esc(cityName())}</p></div><a class="btn sm" href="#new-walk">${I.plus}Создать</a></div>
       <div class="seg" role="group" aria-label="Какие прогулки показать">${[['soon', 'Ближайшие'], ['mine', 'Мои'], ['indoor', 'В тепле']].map(([v, l]) => `<button aria-pressed="${tab === v}" data-act="wtab" data-v="${v}">${l}</button>`).join('')}</div>
       ${body}
-    </div>`;
+    </div>${rail}</div></div>`;
   };
 
+  const walkPreview = () => {
+    const d = S.walkDraft;
+    const w = { id: 'preview', day: Number(d.day), time: d.time || '—', title: d.title.trim() || 'Прогулка с колясками', zone: d.zone, host: 'me', age: d.age, going: ['me'], indoor: !!d.indoor };
+    return `<p class="day">${esc(dayLabel(w.day))}</p><div class="group">${walkItem(w)}</div>`;
+  };
+  const refreshPreview = () => { const el = document.getElementById('walk-preview'); if (el && S.walkDraft) el.innerHTML = walkPreview(); };
   V['new'] = () => {
     if (!S.walkDraft) S.walkDraft = { day: '1', time: defaultTime(), zone: S.lastZone, age: S.kids[0] || D.ages[2], title: '', indoor: false, dirty: false };
     const d = S.walkDraft;
-    return `<div class="scr form has-bar">
+    return `<div class="scr form has-bar preview"><div class="with-rail"><div class="rail-main">
       <div class="head"><div><h1>Новая прогулка</h1><p>Мамы рядом с детьми выбранного возраста получат приглашение.</p></div></div>
       <div class="field"><label for="nw-title">Название <span class="opt">(необязательно)</span></label><input id="nw-title" class="input" data-draft="title" placeholder="Например, круг вокруг пруда" value="${esc(d.title)}" autocomplete="off"></div>
       ${chipGroup('nw-day', 'Когда', [0, 1, 2, 3].map(x => [String(x), dayLabel(x).split(',')[0]]), v => d.day === v, 'wd-day', true)}
@@ -373,7 +465,11 @@
       <div class="group"><div class="toggle"><span>В помещении<small>Игровая, кафе с детской зоной</small></span><button class="switch" role="switch" aria-checked="${!!d.indoor}" data-act="wd-indoor" aria-label="В помещении"></button></div></div>
       ${d.dirty ? '<p class="hint" style="margin-top:16px">Черновик сохраняется сам. <button class="back" data-act="discard-walk" style="display:inline-flex">Очистить черновик</button></p>' : ''}
       ${bar('walks', 'Отменить', '<button class="btn" data-act="create-walk">Создать прогулку</button>')}
-    </div>`;
+    </div><aside class="rail" aria-label="Предпросмотр приглашения">
+      <h2 class="rail-title">Так прогулку увидят мамы</h2>
+      <div id="walk-preview">${walkPreview()}</div>
+      <p class="hint">Приглашение получат мамы рядом с детьми выбранного возраста. Точное место обсудите в чате прогулки.</p>
+    </aside></div></div>`;
   };
 
   const chatList = selected => {
@@ -417,22 +513,27 @@
     </div>`;
   };
 
+  const checkExtra = () => `<p class="hint" style="margin-top:16px">Тексты прототипа перед запуском проверяет юрист: сроки и правила выплат меняются.</p>
+      ${S.onboarded ? '' : `<div class="panel"><h3>Ищете компанию для прогулок?</h3><p>Найдём мам с малышами того же возраста в вашем районе.</p><a class="btn sm" href="#city">Начать</a></div>`}`;
   V.checklist = () => {
     const all = D.checklist.flatMap(g => g.items), d = all.filter(i => S.done[i.id]).length, tab = S.todoTab;
     const keep = it => tab === 'all' || (tab === 'left' ? !S.done[it.id] : !!S.done[it.id]);
     const groups = D.checklist.map(g => ({ g, items: g.items.filter(keep) })).filter(x => x.items.length);
     const empty = tab === 'left' ? ['Всё сделано', 'Все пункты отмечены. Загляните в «Сделано», если нужно что-то проверить.']
       : ['Пока ничего не отмечено', 'Отмечайте пункты, когда закончите с ними, и они появятся здесь.'];
-    return `<div class="scr">
+    return `<div class="scr wide">
       ${S.onboarded ? '' : `<div class="top"><a class="back" href="#welcome">${I.back}Назад</a></div>`}
       <div class="head"><div><h1>Первые 30 дней</h1><p>Документы, выплаты и врачи после роддома${region() ? `. Регион: ${esc(region())}` : ''}.</p></div></div>
+      <div class="check-grid"><aside class="check-sum" aria-label="Прогресс и фильтр">
       <div class="progress" role="progressbar" aria-label="Сделано пунктов" aria-valuemin="0" aria-valuemax="${all.length}" aria-valuenow="${d}"><i style="transform:scaleX(${(d / all.length).toFixed(3)})"></i></div>
       <p class="small muted" style="margin:0 0 16px">Сделано ${d} из ${all.length}</p>
       <div class="seg" role="group" aria-label="Какие пункты показать">${[['all', 'Все'], ['left', 'Осталось'], ['done', 'Сделано']].map(([v, l]) => `<button aria-pressed="${tab === v}" data-act="ttab" data-v="${v}">${l}</button>`).join('')}</div>
+      <div class="wide-only">${checkExtra()}</div>
+      </aside><div class="check-list">
       ${groups.length ? groups.map(({ g, items }) => `<h2 class="sec">${esc(g.group)}</h2><div class="group">${items.map(todoItem).join('')}</div>`).join('')
         : `<div class="group"><div class="empty"><h3>${empty[0]}</h3><p>${empty[1]}</p><button class="btn sm" data-act="ttab" data-v="all">Показать все пункты</button></div></div>`}
-      <p class="hint" style="margin-top:16px">Тексты прототипа перед запуском проверяет юрист: сроки и правила выплат меняются.</p>
-      ${S.onboarded ? '' : `<div class="panel"><h3>Ищете компанию для прогулок?</h3><p>Найдём мам с малышами того же возраста в вашем районе.</p><a class="btn sm" href="#city">Начать</a></div>`}
+      <div class="narrow-only">${checkExtra()}</div>
+      </div></div>
     </div>`;
   };
 
@@ -472,17 +573,24 @@
     const m = momById(id);
     if (!m) return V.home();
     const common = m.interests.filter(i => S.interests.includes(i));
-    return `<div class="scr">
+    const hers = allWalks().filter(w => (w.going || []).includes(m.id) || w.host === m.id).sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
+    return `<div class="scr detail">
       <div class="top"><a class="back" href="#home">${I.back}Рядом</a>${iconBtn('mom-menu', 'Показать действия', I.dots, `data-id="${m.id}" aria-haspopup="dialog"`, 'tip-end')}</div>
+      <div class="mom-grid"><section class="mom-card-lg" aria-label="Профиль">
       <div class="mom-hero">${ava(m.name, m.hue, 'lg')}<h1>${esc(m.name)} ${okBadge}</h1>
         <p>Проверена. ${esc(m.kidNote.charAt(0).toUpperCase() + m.kidNote.slice(1))}. Обычно гуляет: ${esc(zoneById(m.zone).name)}.</p>
         <p>${m.walks} ${plural(m.walks, ['прогулка', 'прогулки', 'прогулок'])}, в приложении ${esc(m.since)}</p></div>
       <div class="row-btns" style="margin-top:16px"><button class="btn" style="flex:1" data-act="invite-walk" data-id="${m.id}" aria-haspopup="dialog">Позвать гулять</button><a class="btn ghost" style="flex:1" href="#chat-${m.id}">Написать</a></div>
+      </section><div class="mom-body">
       <h2 class="sec">О себе</h2>
       <p class="prose">${esc(m.about)}</p>
       <h2 class="sec">Интересы</h2>
       <p class="prose">${esc(m.interests.map((x, i) => i ? x.toLowerCase() : x).join(', '))}.</p>
       ${common.length ? `<p class="hint">Общее с вами: ${esc(common.join(', ').toLowerCase())}.</p>` : ''}
+      <h2 class="sec">Её прогулки <span>${hers.length ? hers.length : ''}</span></h2>
+      ${hers.length ? `<div class="group">${hers.map(walkItem).join('')}</div>`
+        : `<div class="group"><div class="empty"><h3>Пока не записалась на прогулки</h3><p>Позовите ${esc(m.acc)} гулять: она получит приглашение в чат.</p></div></div>`}
+      </div></div>
     </div>`;
   };
 
@@ -498,12 +606,12 @@
     const base = i > 0 ? current.slice(0, i) : current, id = i > 0 ? current.slice(i + 1) : '';
     closeSheet(true);
     view.innerHTML = (V[base] || V.home)(id);
-    const chrome = S.onboarded && ['home', 'walks', 'chats', 'chat', 'new', 'checklist', 'profile', 'mom'].includes(base);
+    const chrome = S.onboarded && ['home', 'walks', 'chats', 'chat', 'new', 'checklist', 'profile', 'mom', 'city', 'area', 'about'].includes(base);
     appEl.classList.toggle('chrome', chrome);
     side.hidden = !chrome;
-    tabbar.hidden = !chrome || ['chat', 'new'].includes(base);
+    tabbar.hidden = !chrome || ['chat', 'new', 'city', 'area', 'about'].includes(base);
     const unread = Object.values(S.unread).reduce((a, b) => a + (b || 0), 0);
-    const sec = { chat: 'chats', new: 'walks', mom: 'home' }[base] || base;
+    const sec = { chat: 'chats', new: 'walks', mom: 'home', city: 'profile', area: 'profile', about: 'profile' }[base] || base;
     tabbar.innerHTML = TABS.map(([k, l, ic]) => `<a class="tab ${sec === k ? 'on' : ''}" href="#${k}" ${sec === k ? 'aria-current="page"' : ''}>${ic}${l}${k === 'chats' && unread ? '<i class="dot" aria-label="Есть новые сообщения"></i>' : ''}</a>`).join('');
     sideNav.innerHTML = TABS.map(([k, l, ic]) => `<a class="${sec === k ? 'on' : ''}" href="#${k}" ${sec === k ? 'aria-current="page"' : ''}>${ic}${l}${k === 'chats' && unread ? `<span class="count" aria-label="${unread} ${plural(unread, ['новое сообщение', 'новых сообщения', 'новых сообщений'])}">${unread}</span>` : ''}</a>`).join('');
     scrollToY(0);
@@ -594,7 +702,7 @@
       <h2 class="sec">Приложение</h2>
       <div class="group">${SCREENS.slice(6).map(([h, l]) => `<a class="row link" href="#${h}"><span class="grow"><h3>${l}</h3></span>${chev}</a>`).join('')}</div>
       <div class="btns"><button class="btn danger-ghost" data-act="reset">Сбросить данные прототипа</button><button class="btn ghost" data-act="close-sheet">Закрыть список</button></div>`),
-    'jump': el => document.getElementById(el.dataset.to)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }),
+    'jump': el => (el.closest('details')?.removeAttribute('open'), document.getElementById(el.dataset.to))?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }),
     'reset': () => openSheet(`<h2 id="sheet-title">Сбросить данные прототипа?</h2><p>Удалятся ваш профиль, прогулки, отметки чек-листа и переписка в этом браузере. Вернуть их не получится.</p>
       <div class="btns">${cancelBtn}<button class="btn danger" data-act="reset-confirm">Сбросить данные</button></div>`, '#sheet-cancel', 'dialog'),
     'reset-confirm': () => {
@@ -737,7 +845,7 @@
     'wd-day': el => setWalkDraft('day', el.dataset.v, el),
     'wd-zone': el => setWalkDraft('zone', el.dataset.v, el),
     'wd-age': el => setWalkDraft('age', el.dataset.v, el),
-    'wd-indoor': el => { S.walkDraft.indoor = !S.walkDraft.indoor; S.walkDraft.dirty = true; el.setAttribute('aria-checked', S.walkDraft.indoor); save(); },
+    'wd-indoor': el => { S.walkDraft.indoor = !S.walkDraft.indoor; S.walkDraft.dirty = true; el.setAttribute('aria-checked', S.walkDraft.indoor); save(); refreshPreview(); },
     'discard-walk': () => { S.walkDraft = null; save(); render(); toast('Черновик очищен'); },
     'create-walk': () => {
       const d = S.walkDraft, time = document.getElementById('nw-time');
@@ -801,6 +909,7 @@
   const setWalkDraft = (k, v, el) => {
     S.walkDraft[k] = v; S.walkDraft.dirty = true; save();
     el.parentElement.querySelectorAll('.chip').forEach(c => { const on = c === el; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
+    refreshPreview();
   };
   const blockMom = id => {
     if (!S.blocked.includes(id)) S.blocked.push(id);
@@ -856,7 +965,7 @@
     if (t.id === 'area' && !S.onboarded) { S.area = t.value; save(); }
     if (t.id === 'name') { S.name = t.value; save(); }
     if (t.dataset.chat) { S.msgDraft[t.dataset.chat] = t.value; save(); }
-    if (t.dataset.draft && S.walkDraft) { S.walkDraft[t.dataset.draft] = t.value; S.walkDraft.dirty = true; save(); }
+    if (t.dataset.draft && S.walkDraft) { S.walkDraft[t.dataset.draft] = t.value; S.walkDraft.dirty = true; save(); refreshPreview(); }
   });
   document.addEventListener('focusout', e => {
     const t = e.target;
