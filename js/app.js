@@ -8,6 +8,14 @@
   const tabbar = document.getElementById('tabbar');
   const sheetRoot = document.getElementById('sheet-root');
   const toastRoot = document.getElementById('toast-root');
+  const appEl = document.querySelector('.app');
+  const side = document.getElementById('side');
+  const sideNav = document.getElementById('side-nav');
+  const mqWide = window.matchMedia('(min-width: 768px)');
+  const mqSplit = window.matchMedia('(min-width: 1280px)');
+  const isWide = () => mqSplit.matches; // the chat split pane needs the wide token: at medium the sidebar leaves too little room
+  const scrollY = () => window.scrollY;
+  const scrollToY = y => window.scrollTo(0, y);
 
   // ---------- helpers ----------
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -248,11 +256,12 @@
       <div class="btns">
         <a class="btn" href="#city">Начать</a>
         <a class="btn ghost" href="#checklist">Открыть чек-лист для новорождённого</a>
+        <button class="back" style="justify-self:center" data-act="screens" aria-haspopup="dialog">Экраны прототипа</button>
       </div>
     </div>
   </div>`;
 
-  V.city = () => `<div class="scr has-bar">
+  V.city = () => `<div class="scr wizard has-bar">
     ${S.onboarded ? '' : steps(1)}
     <div class="head"><div><h1>Ваш город</h1><p>Выберите город — дальше уточним район.</p></div></div>
     <div class="field" style="margin-top:0"><label for="city-q">Поиск по городу или региону</label>
@@ -263,7 +272,7 @@
     ${bar(S.onboarded ? 'profile' : 'welcome', S.onboarded ? 'Отменить' : 'Назад', '')}
   </div>`;
 
-  V.area = () => `<div class="scr has-bar">
+  V.area = () => `<div class="scr wizard has-bar">
     ${S.onboarded ? '' : steps(2)}
     <div class="head"><div><h1>Ваш район или ЖК</h1><p>${esc(cityName())}. Так мы найдём мам, которые гуляют там же, где вы.</p></div></div>
     <div class="field"><label for="area">Район, ЖК или микрорайон <span class="req" aria-hidden="true">*</span></label>
@@ -273,7 +282,7 @@
     ${bar(S.onboarded ? 'profile' : 'city', S.onboarded ? 'Отменить' : 'Назад', '<button class="btn" data-act="area-next">Сохранить район</button>')}
   </div>`;
 
-  V.child = () => `<div class="scr has-bar">
+  V.child = () => `<div class="scr wizard has-bar">
     ${steps(3)}
     <div class="head"><div><h1>Сколько малышу?</h1><p>Подберём мам с детьми похожего возраста. Если детей несколько, выберите все варианты.</p></div></div>
     ${chipGroup('kids', 'Возраст ребёнка', D.ages.map(a => [a, a]), v => S.kids.includes(v), 'kid', true)}
@@ -282,7 +291,7 @@
     ${bar('area', 'Назад', '<button class="btn" data-act="child-next">Сохранить возраст</button>')}
   </div>`;
 
-  V.about = () => `<div class="scr has-bar">
+  V.about = () => `<div class="scr wizard has-bar">
     ${S.onboarded ? '' : steps(4)}
     <div class="head"><div><h1>Расскажите о себе</h1><p>Это увидят только проверенные мамы.</p></div></div>
     <div class="field"><label for="name">Как вас зовут <span class="req" aria-hidden="true">*</span></label>
@@ -293,7 +302,7 @@
     ${S.onboarded ? barAct('about-cancel', 'Отменить', '<button class="btn" data-act="about-next">Сохранить изменения</button>') : bar('child', 'Назад', '<button class="btn" data-act="about-next">Перейти к проверке</button>')}
   </div>`;
 
-  V.verify = () => `<div class="scr has-bar">
+  V.verify = () => `<div class="scr wizard has-bar">
     ${steps(5)}
     <div class="head"><div><h1>Проверка по видеоселфи</h1><p>Ленту, прогулки и чаты видят только проверенные мамы. Это главное правило безопасности.</p></div></div>
     <div class="selfie ${S.verified ? 'passed' : ''}" id="selfie">${S.verified ? I.check : I.face}</div>
@@ -309,12 +318,14 @@
     const walkers = D.walkingNow.filter(w => !S.blocked.includes(w.mom));
     const moms = visibleMoms().sort((a, b) => matches(b) - matches(a));
     const ask = S.meetAsk && momById(S.meetAsk);
-    return `<div class="scr">
+    return `<div class="scr home">
       ${areaEditor()}
       <div class="head"><div><h1>Сейчас гуляют рядом</h1><p>Мамы из вашего района, которые сейчас на улице.</p></div></div>
+      <div class="home-grid"><section class="home-map" aria-label="Схема района">
       <div class="map">${mapSvg()}</div>
       <div class="live"><button class="${S.walking ? 'on' : ''}" data-act="${S.walking ? 'stop-walk' : 'start-walk'}"><span class="pulse"></span>${S.walking ? 'Закончить прогулку' : 'Начать прогулку'}</button></div>
       <p class="live-note" aria-live="polite">${S.walking ? `Вы гуляете: ${esc(z.name)}, ещё ${left} мин. Мамы рядом видят только эту зону.` : 'Мамы рядом получат уведомление и смогут подойти.'}</p>
+      </section><section class="home-list" aria-label="Кто рядом">
       ${ask ? `<div class="panel lamp"><h3>Как прошла прогулка с ${esc(ask.ins)}?</h3><p>Подтвердите встречу. Так мамы видят, что с вами уже гуляли, а мы понимаем, что приложение работает.</p>
         <div class="row-btns"><button class="btn sm" data-act="met" data-v="yes">Подтвердить встречу</button><button class="btn sm ghost" data-act="met" data-v="no">Пропустить</button></div></div>` : ''}
       <h2 class="sec">Уже на улице <span>${walkers.length} ${plural(walkers.length, ['мама', 'мамы', 'мам'])}</span></h2>
@@ -324,6 +335,7 @@
       <div class="strip">${moms.map(m => `<a class="mom-card" href="#mom-${m.id}">${ava(m.name, m.hue)}<b>${esc(m.name)} ${okBadge}</b><span>${esc(m.kidNote)}</span><span>${esc(zoneById(m.zone).name)}</span><span class="more">Открыть профиль</span></a>`).join('')}</div>
       <div class="panel"><h3>Позовите соседок</h3><p>В районе «${esc(S.area)}» пока ${moms.length} ${plural(moms.length, ['проверенная мама', 'проверенные мамы', 'проверенных мам'])}. Чем больше мам рядом, тем быстрее находится компания для прогулки.</p>
         <button class="btn sm" data-act="invite">Скопировать приглашение</button></div>
+      </section></div>
     </div>`;
   };
 
@@ -351,7 +363,7 @@
   V['new'] = () => {
     if (!S.walkDraft) S.walkDraft = { day: '1', time: defaultTime(), zone: S.lastZone, age: S.kids[0] || D.ages[2], title: '', indoor: false, dirty: false };
     const d = S.walkDraft;
-    return `<div class="scr has-bar">
+    return `<div class="scr form has-bar">
       <div class="head"><div><h1>Новая прогулка</h1><p>Мамы рядом с детьми выбранного возраста получат приглашение.</p></div></div>
       <div class="field"><label for="nw-title">Название <span class="opt">(необязательно)</span></label><input id="nw-title" class="input" data-draft="title" placeholder="Например, круг вокруг пруда" value="${esc(d.title)}" autocomplete="off"></div>
       ${chipGroup('nw-day', 'Когда', [0, 1, 2, 3].map(x => [String(x), dayLabel(x).split(',')[0]]), v => d.day === v, 'wd-day', true)}
@@ -364,19 +376,23 @@
     </div>`;
   };
 
-  V.chats = () => {
+  const chatList = selected => {
     const ids = Object.keys(S.chats).filter(id => !S.blocked.includes(id));
-    return `<div class="scr">
-      <div class="head"><div><h1>Чаты</h1><p>Договориться о месте и времени прогулки.</p></div></div>
-      <div class="group">${ids.length ? ids.map(id => {
+    return `<div class="head"><div><h1>Чаты</h1><p>Договориться о месте и времени прогулки.</p></div></div>
+      <div class="group" id="chat-list">${ids.length ? ids.map(id => {
         const c = chatTitle(id), last = S.chats[id][S.chats[id].length - 1], un = S.unread[id] || 0;
         const pic = id.startsWith('g-') ? groupPic : ava(c.title, c.hue);
-        return `<a class="row link ${un ? 'unread' : ''}" href="#chat-${id}"><span class="unread-mark" ${un ? '' : 'style="visibility:hidden"'}></span>${pic}<span class="grow"><h3>${esc(c.title)}</h3><p>${un ? `${un} ${plural(un, ['новое сообщение', 'новых сообщения', 'новых сообщений'])}: ` : ''}${last ? (last.who === 'me' ? 'Вы: ' : '') + esc(last.text) : 'Сообщений пока нет'}</p></span><span class="time">${last ? esc(last.t) : ''}</span>${chev}</a>`;
-      }).join('') : '<div class="empty"><h3>Чатов пока нет</h3><p>Напишите маме из ленты «Мамы рядом» или запишитесь на прогулку.</p><a class="btn sm" href="#home">Найти маму рядом</a></div>'}</div>
-    </div>`;
+        return `<a class="row link ${un ? 'unread' : ''}" href="#chat-${id}" ${id === selected ? 'aria-current="page"' : ''}><span class="unread-mark" ${un ? '' : 'style="visibility:hidden"'}></span>${pic}<span class="grow"><h3>${esc(c.title)}</h3><p>${un ? `${un} ${plural(un, ['новое сообщение', 'новых сообщения', 'новых сообщений'])}: ` : ''}${last ? (last.who === 'me' ? 'Вы: ' : '') + esc(last.text) : 'Сообщений пока нет'}</p></span><span class="time">${last ? esc(last.t) : ''}</span>${chev}</a>`;
+      }).join('') : '<div class="empty" style="padding:24px 16px"><h3>Чатов пока нет</h3><p>Напишите маме из ленты «Мамы рядом» или запишитесь на прогулку.</p><a class="btn sm" href="#home">Найти маму рядом</a></div>'}</div>`;
   };
+  V.chats = () => isWide()
+    ? `<div class="split"><div class="split-list">${chatList('')}</div><div class="split-detail"><div class="pane-empty"><h2>Выберите переписку</h2><p>Откройте чат слева, чтобы договориться о прогулке. Стрелки вверх и вниз переключают чаты.</p></div></div></div>`
+    : `<div class="scr">${chatList('')}</div>`;
 
-  V.chat = id => {
+  V.chat = id => isWide()
+    ? `<div class="split"><div class="split-list">${chatList(id)}</div><div class="split-detail">${thread(id)}</div></div>`
+    : thread(id);
+  const thread = id => {
     if (!S.chats[id]) S.chats[id] = [];
     S.unread[id] = 0; save();
     const c = chatTitle(id), group = id.startsWith('g-');
@@ -386,7 +402,7 @@
     }).join('');
     return `<div class="chat">
       <div class="chat-head">
-        <a class="icon-btn" href="#chats" aria-label="Вернуться к чатам" data-tip="Вернуться к чатам">${I.back}</a>
+        <a class="icon-btn back-btn" href="#chats" aria-label="Вернуться к чатам" data-tip="Вернуться к чатам">${I.back}</a>
         ${group ? groupPic : ava(c.title, c.hue)}
         <div class="grow"><b>${esc(c.title)} ${group ? '' : okBadge}</b><span class="sub">${esc(c.sub)}</span></div>
         ${group ? '' : iconBtn('chat-menu', 'Показать действия', I.dots, `data-id="${id}" aria-haspopup="dialog"`, 'tip-end')}
@@ -420,30 +436,36 @@
     </div>`;
   };
 
-  V.profile = () => `<div class="scr">
+  const SET = [['set-place', 'Город и район'], ['set-about', 'О себе'], ['set-privacy', 'Приватность'], ['set-safety', 'Безопасность'], ['set-soon', 'Скоро в приложении'], ['set-proto', 'Прототип']];
+  V.profile = () => `<div class="scr settings"><div class="settings-grid">
+    <nav class="set-nav" aria-label="Разделы профиля">${SET.map(([id, l]) => `<button data-act="jump" data-to="${id}">${l}</button>`).join('')}</nav>
+    <div>
     <div class="me">${myAva('lg')}<div><h1>${esc(S.name)} ${okBadge}</h1><p>${esc(S.kids.join(', '))}</p></div></div>
     <div class="note">${I.shield}<div class="grow">Профиль проверен. Значок проверки видят другие мамы.</div></div>
-    <h2 class="sec">Город и район</h2>
+    <h2 class="sec" id="set-place">Город и район</h2>
     <div class="group">
       <a class="row link" href="#city"><span class="grow"><h3>Город</h3><p>${esc(cityName())}</p></span>${chev}</a>
       <div class="row"><div class="grow">${areaEditor()}</div></div>
     </div>
-    <h2 class="sec">О себе</h2>
+    <h2 class="sec" id="set-about">О себе</h2>
     <div class="group"><a class="row link" href="#about"><span class="grow"><h3>Имя, интересы, время прогулок</h3><p>${esc([S.interests.join(', '), S.times.join(', ').toLowerCase()].filter(Boolean).join('. ') || 'Не заполнено')}</p></span>${chev}</a></div>
-    <h2 class="sec">Приватность</h2>
+    <h2 class="sec" id="set-privacy">Приватность</h2>
     <div class="group">${[['visible', 'Показывать меня в «Мамы рядом»', 'Если выключить, вас найдут только по прогулкам'],
       ['notify', 'Сообщать, когда кто-то гуляет рядом', 'Не чаще трёх раз в день'],
       ['ageMatch', 'Сначала мамы с детьми моего возраста', 'Остальных тоже видно, но ниже']].map(([k, t, s]) => `
       <div class="toggle"><span>${t}<small>${s}</small></span><button class="switch" role="switch" aria-checked="${S.settings[k]}" aria-label="${t}" data-act="setting" data-k="${k}"></button></div>`).join('')}</div>
-    <h2 class="sec">Безопасность</h2>
+    <h2 class="sec" id="set-safety">Безопасность</h2>
     <div class="group">
       <button class="row link" data-act="rules" aria-haspopup="dialog"><span class="grow"><h3>Правила сообщества</h3><p>Что можно и чего нельзя в приложении</p></span>${chev}</button>
       <div class="row"><span class="grow"><h3>Заблокированные</h3><p>${S.blocked.length ? S.blocked.map(id => esc(momById(id).name)).join(', ') : 'Никого'}</p></span>${S.blocked.length ? '<button class="btn sm ghost" data-act="unblock">Разблокировать всех</button>' : ''}</div>
     </div>
-    <h2 class="sec">Скоро в приложении</h2>
+    <h2 class="sec" id="set-soon">Скоро в приложении</h2>
     <div class="soon">${D.soon.map(s => `<div><b>${esc(s.title)}</b><span>${esc(s.text)}</span></div>`).join('')}</div>
+    <h2 class="sec" id="set-proto">Прототип</h2>
+    <div class="group"><button class="row link" data-act="screens" aria-haspopup="dialog"><span class="grow"><h3>Экраны прототипа</h3><p>Все экраны, включая первый вход</p></span>${chev}</button></div>
     <div class="danger-zone"><h2>Сброс прототипа</h2><p>Удаляет профиль, прогулки, отметки чек-листа и переписку в этом браузере.</p>
       <button class="btn sm danger-ghost" data-act="reset" aria-haspopup="dialog">Сбросить данные прототипа</button></div>
+    </div></div>
   </div>`;
 
   V.mom = id => {
@@ -465,6 +487,8 @@
   };
 
   // ---------- render & routing ----------
+  const SCREENS = [['welcome', 'Приветствие'], ['city', 'Выбор города'], ['area', 'Район или ЖК'], ['child', 'Возраст ребёнка'], ['about', 'О себе'], ['verify', 'Проверка по видеоселфи'],
+    ['home', 'Рядом: карта и прогулка сейчас'], ['walks', 'Прогулки'], ['new-walk', 'Новая прогулка'], ['chats', 'Чаты'], ['chat-anya', 'Чат с мамой'], ['mom-anya', 'Профиль мамы'], ['checklist', 'Первые 30 дней'], ['profile', 'Мой профиль']];
   const OPEN = ['welcome', 'city', 'area', 'child', 'about', 'verify', 'checklist'];
   const TABS = [['home', 'Рядом', I.near], ['walks', 'Прогулки', I.walks], ['chats', 'Чаты', I.chats], ['checklist', '30 дней', I.list], ['profile', 'Профиль', I.user]];
   let first = true;
@@ -474,13 +498,19 @@
     const base = i > 0 ? current.slice(0, i) : current, id = i > 0 ? current.slice(i + 1) : '';
     closeSheet(true);
     view.innerHTML = (V[base] || V.home)(id);
-    const showTabs = S.onboarded && ['home', 'walks', 'chats', 'checklist', 'profile', 'mom'].includes(base);
-    tabbar.hidden = !showTabs;
-    const unread = Object.values(S.unread).some(n => n > 0);
-    tabbar.innerHTML = TABS.map(([k, l, ic]) => `<a class="tab ${base === k ? 'on' : ''}" href="#${k}" ${base === k ? 'aria-current="page"' : ''}>${ic}${l}${k === 'chats' && unread ? '<i class="dot" aria-label="Есть новые сообщения"></i>' : ''}</a>`).join('');
-    document.querySelectorAll('.guide nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + current));
-    view.scrollTop = 0;
-    if (base === 'chat') view.scrollTop = view.scrollHeight;
+    const chrome = S.onboarded && ['home', 'walks', 'chats', 'chat', 'new', 'checklist', 'profile', 'mom'].includes(base);
+    appEl.classList.toggle('chrome', chrome);
+    side.hidden = !chrome;
+    tabbar.hidden = !chrome || ['chat', 'new'].includes(base);
+    const unread = Object.values(S.unread).reduce((a, b) => a + (b || 0), 0);
+    const sec = { chat: 'chats', new: 'walks', mom: 'home' }[base] || base;
+    tabbar.innerHTML = TABS.map(([k, l, ic]) => `<a class="tab ${sec === k ? 'on' : ''}" href="#${k}" ${sec === k ? 'aria-current="page"' : ''}>${ic}${l}${k === 'chats' && unread ? '<i class="dot" aria-label="Есть новые сообщения"></i>' : ''}</a>`).join('');
+    sideNav.innerHTML = TABS.map(([k, l, ic]) => `<a class="${sec === k ? 'on' : ''}" href="#${k}" ${sec === k ? 'aria-current="page"' : ''}>${ic}${l}${k === 'chats' && unread ? `<span class="count" aria-label="${unread} ${plural(unread, ['новое сообщение', 'новых сообщения', 'новых сообщений'])}">${unread}</span>` : ''}</a>`).join('');
+    scrollToY(0);
+    if (base === 'chat') {
+      if (isWide()) { const m = document.getElementById('msgs'); if (m) m.scrollTop = m.scrollHeight; }
+      else scrollToY(document.body.scrollHeight);
+    }
   };
 
   const route = () => {
@@ -495,7 +525,10 @@
     if (current === 'new' && name !== 'new' && S.walkDraft && S.walkDraft.dirty) toast('Черновик прогулки сохранён. Вернитесь, чтобы закончить.', { to: 'new-walk', label: 'Вернуться к черновику' });
     current = name;
     render();
-    if (!first) view.focus({ preventScroll: true });
+    if (!first) {
+      if (name.startsWith('chat-') && isWide()) document.getElementById('msg')?.focus({ preventScroll: true });
+      else view.focus({ preventScroll: true });
+    }
     first = false;
   };
   const go = to => { if (location.hash === '#' + to) route(); else location.hash = to; };
@@ -503,9 +536,9 @@
   // ---------- sheet (focus trapped, focus restored) & toast ----------
   let lastFocus = null;
   const FOCUSABLE = 'a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])';
-  const openSheet = (html, focusSel) => {
+  const openSheet = (html, focusSel, kind = 'panel') => {
     if (!sheetRoot.innerHTML) lastFocus = document.activeElement;
-    sheetRoot.innerHTML = `<div class="backdrop" data-act="close-sheet"></div><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">${html}</div>`;
+    sheetRoot.innerHTML = `<div class="backdrop" data-act="close-sheet"></div><div class="sheet ${kind === 'dialog' ? 'dialog' : ''}" role="${kind === 'dialog' ? 'alertdialog' : 'dialog'}" aria-modal="true" aria-labelledby="sheet-title">${html}</div>`;
     const sheet = sheetRoot.querySelector('.sheet');
     (focusSel && sheet.querySelector(focusSel) || sheet.querySelector(FOCUSABLE))?.focus();
   };
@@ -555,8 +588,15 @@
     'go': el => go(el.dataset.to),
     'toast-go': el => { toastRoot.innerHTML = ''; go(el.dataset.to); },
     'close-sheet': () => closeSheet(),
+    'screens': () => openSheet(`<h2 id="sheet-title">Экраны прототипа</h2><p>Мамы, прогулки и сообщения вымышлены. Прототип ничего не отправляет и хранит данные только в этом браузере.</p>
+      <h2 class="sec" style="margin-top:16px">Первый вход</h2>
+      <div class="group">${SCREENS.slice(0, 6).map(([h, l]) => `<a class="row link" href="#${h}"><span class="grow"><h3>${l}</h3></span>${chev}</a>`).join('')}</div>
+      <h2 class="sec">Приложение</h2>
+      <div class="group">${SCREENS.slice(6).map(([h, l]) => `<a class="row link" href="#${h}"><span class="grow"><h3>${l}</h3></span>${chev}</a>`).join('')}</div>
+      <div class="btns"><button class="btn danger-ghost" data-act="reset">Сбросить данные прототипа</button><button class="btn ghost" data-act="close-sheet">Закрыть список</button></div>`),
+    'jump': el => document.getElementById(el.dataset.to)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }),
     'reset': () => openSheet(`<h2 id="sheet-title">Сбросить данные прототипа?</h2><p>Удалятся ваш профиль, прогулки, отметки чек-листа и переписка в этом браузере. Вернуть их не получится.</p>
-      <div class="btns">${cancelBtn}<button class="btn danger" data-act="reset-confirm">Сбросить данные</button></div>`, '#sheet-cancel'),
+      <div class="btns">${cancelBtn}<button class="btn danger" data-act="reset-confirm">Сбросить данные</button></div>`, '#sheet-cancel', 'dialog'),
     'reset-confirm': () => {
       timers.forEach(clearTimeout); timers.length = 0;
       S = fresh(); save(); draft = {}; closeSheet(true); toastRoot.innerHTML = '';
@@ -691,7 +731,7 @@
         addMsg(gid, 'me', 'Всем привет, я тоже приду!');
         toast(`Вы записаны: ${dayLabel(w.day).toLowerCase()} в ${w.time}`, { to: 'chat-' + gid, label: 'Открыть чат прогулки' });
       }
-      save(); const y = view.scrollTop; render(); view.scrollTop = y;
+      save(); const y = scrollY(); render(); scrollToY(y);
       document.querySelector(`[data-act="go-walk"][data-id="${id}"]`)?.focus({ preventScroll: true });
     },
     'wd-day': el => setWalkDraft('day', el.dataset.v, el),
@@ -730,7 +770,7 @@
     'block': el => {
       const m = momById(el.dataset.id);
       openSheet(`<h2 id="sheet-title">Заблокировать ${esc(m.acc)}?</h2><p>${esc(m.name)} перестанет видеть вас в ленте и не сможет писать. Разблокировать можно в профиле.</p>
-        <div class="btns">${cancelBtn}<button class="btn danger" data-act="block-confirm" data-id="${m.id}">Заблокировать ${esc(m.acc)}</button></div>`, '#sheet-cancel');
+        <div class="btns">${cancelBtn}<button class="btn danger" data-act="block-confirm" data-id="${m.id}">Заблокировать ${esc(m.acc)}</button></div>`, '#sheet-cancel', 'dialog');
     },
     'block-confirm': el => { const m = momById(el.dataset.id); blockMom(m.id); closeSheet(true); go('home'); toast(`${m.name} заблокирована`); },
     'unblock': () => { S.blocked = []; save(); render(); toast('Все разблокированы'); },
@@ -745,7 +785,7 @@
       later(2000, () => { addMsg(id, id, replies[id]); save(); if (current === 'chat-' + id) render(); });
       closeSheet(true); go('chat-' + id);
     },
-    'todo': el => { const id = el.dataset.id; S.done[id] = !S.done[id]; save(); const y = view.scrollTop; render(); view.scrollTop = y; document.querySelector(`[data-act="todo"][data-id="${id}"]`)?.focus({ preventScroll: true }); },
+    'todo': el => { const id = el.dataset.id; S.done[id] = !S.done[id]; save(); const y = scrollY(); render(); scrollToY(y); document.querySelector(`[data-act="todo"][data-id="${id}"]`)?.focus({ preventScroll: true }); },
     'setting': el => { const k = el.dataset.k; S.settings[k] = !S.settings[k]; el.setAttribute('aria-checked', S.settings[k]); save(); },
     'rules': () => openSheet(`<h2 id="sheet-title">Правила сообщества</h2><p>Коротко о том, что делает приложение безопасным.</p>
       <div class="group">
@@ -782,7 +822,7 @@
     input.setAttribute('data-off', '');
     const v = input.value.trim();
     if (commit && v && v !== S.area) { S.area = v; save(); toast('Район сохранён'); }
-    const y = view.scrollTop; render(); view.scrollTop = y;
+    const y = scrollY(); render(); scrollToY(y);
     document.querySelector('#where button')?.focus({ preventScroll: true });
   };
 
@@ -792,7 +832,7 @@
     if (!text) { input.focus(); return; }
     if (!force && ADDRESS.test(text)) {
       openSheet(`<h2 id="sheet-title">Похоже, это адрес</h2><p>Советуем не отправлять адрес и номер квартиры до личной встречи. Договоритесь о месте во дворе или в парке.</p>
-        <div class="btns"><button class="btn" data-act="edit-msg">Изменить сообщение</button><button class="btn ghost" data-act="send-check" data-id="${id}">Отправить как есть</button></div>`);
+        <div class="btns"><button class="btn" data-act="edit-msg">Изменить сообщение</button><button class="btn ghost" data-act="send-check" data-id="${id}">Отправить как есть</button></div>`, null, 'dialog');
       return;
     }
     addMsg(id, 'me', text); delete S.msgDraft[id]; save(); render();
@@ -834,6 +874,13 @@
       if (e.key === 'Escape') { e.preventDefault(); e.target.value = S.area; saveArea(false); }
       return;
     }
+    if (!sheetRoot.innerHTML && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target.closest && e.target.closest('#chat-list')) {
+      const rows = [...document.querySelectorAll('#chat-list a.row')];
+      const i = rows.indexOf(e.target.closest('a.row'));
+      const next = rows[i + (e.key === 'ArrowDown' ? 1 : -1)];
+      if (next) { e.preventDefault(); next.focus(); }
+      return;
+    }
     if (!sheetRoot.innerHTML) return;
     if (e.key === 'Escape') { e.preventDefault(); closeSheet(); return; }
     if (e.key === 'Tab') {
@@ -846,11 +893,10 @@
     }
   });
   window.addEventListener('hashchange', route);
+  [mqWide, mqSplit].forEach(mq => mq.addEventListener('change', () => { const y = scrollY(); render(); scrollToY(y); }));
 
-  // status bar clock and walk expiry
-  const clock = document.getElementById('clock');
+  // walk expiry
   const tick = () => {
-    clock.textContent = hhmm(now());
     if (S.walking && Date.now() > S.walking.until) { S.walking = null; if (S.answered) S.meetAsk = 'anya'; save(); if (current === 'home') render(); }
   };
   tick(); setInterval(tick, 30000);
