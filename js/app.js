@@ -78,6 +78,13 @@
   const cityName = () => S.city ? S.city.name : '';
   const region = () => S.city && S.city.region ? S.city.region : '';
   const allWalks = () => D.walks.concat(S.myWalks).filter(w => !S.blocked.includes(w.host));
+  // Everything after #chat- or #mom- comes from a link anyone can send, so it is checked against real data.
+  const openMom = id => !!momById(id) && !S.blocked.includes(id);
+  const openChat = id => id.startsWith('g-')
+    ? allWalks().some(w => 'g-' + w.id === id && (Object.hasOwn(S.chats, id) || S.going.includes(w.id) || w.host === 'me'))
+    : openMom(id);
+  // Drop chats planted by old links: before this check any id in a link created one. Chats with blocked moms stay hidden, not deleted.
+  for (const k of Object.keys(S.chats)) if (!momById(k) && !D.walks.concat(S.myWalks).some(w => 'g-' + w.id === k)) delete S.chats[k];
   const defaultTime = () => S.times.includes('Утром') ? '10:00' : S.times.includes('Вечером') ? '17:00' : S.times.includes('Днём') ? '13:00' : '11:00';
 
   const demoFill = () => {
@@ -478,7 +485,7 @@
       <div class="group" id="chat-list">${ids.length ? ids.map(id => {
         const c = chatTitle(id), last = S.chats[id][S.chats[id].length - 1], un = S.unread[id] || 0;
         const pic = id.startsWith('g-') ? groupPic : ava(c.title, c.hue);
-        return `<a class="row link ${un ? 'unread' : ''}" href="#chat-${id}" ${id === selected ? 'aria-current="page"' : ''}><span class="unread-mark" ${un ? '' : 'style="visibility:hidden"'}></span>${pic}<span class="grow"><h3>${esc(c.title)}</h3><p>${un ? `${un} ${plural(un, ['новое сообщение', 'новых сообщения', 'новых сообщений'])}: ` : ''}${last ? (last.who === 'me' ? 'Вы: ' : '') + esc(last.text) : 'Сообщений пока нет'}</p></span><span class="time">${last ? esc(last.t) : ''}</span>${chev}</a>`;
+        return `<a class="row link ${un ? 'unread' : ''}" href="#chat-${esc(id)}" ${id === selected ? 'aria-current="page"' : ''}><span class="unread-mark" ${un ? '' : 'style="visibility:hidden"'}></span>${pic}<span class="grow"><h3>${esc(c.title)}</h3><p>${un ? `${un} ${plural(un, ['новое сообщение', 'новых сообщения', 'новых сообщений'])}: ` : ''}${last ? (last.who === 'me' ? 'Вы: ' : '') + esc(last.text) : 'Сообщений пока нет'}</p></span><span class="time">${last ? esc(last.t) : ''}</span>${chev}</a>`;
       }).join('') : '<div class="empty" style="padding:24px 16px"><h3>Чатов пока нет</h3><p>Напишите маме из ленты «Мамы рядом» или запишитесь на прогулку.</p><a class="btn sm" href="#home">Найти маму рядом</a></div>'}</div>`;
   };
   V.chats = () => isWide()
@@ -501,13 +508,13 @@
         <a class="icon-btn back-btn" href="#chats" aria-label="Вернуться к чатам" data-tip="Вернуться к чатам">${I.back}</a>
         ${group ? groupPic : ava(c.title, c.hue)}
         <div class="grow"><b>${esc(c.title)} ${group ? '' : okBadge}</b><span class="sub">${esc(c.sub)}</span></div>
-        ${group ? '' : iconBtn('chat-menu', 'Показать действия', I.dots, `data-id="${id}" aria-haspopup="dialog"`, 'tip-end')}
+        ${group ? '' : iconBtn('chat-menu', 'Показать действия', I.dots, `data-id="${esc(id)}" aria-haspopup="dialog"`, 'tip-end')}
       </div>
-      ${S.safetySeen[id] ? '' : `<div class="note" style="margin:12px 16px 0">${I.shield}<div class="grow">Первую встречу назначайте днём в людном месте. Не отправляйте адрес и номер квартиры.<button class="btn sm ghost" data-act="safety-ok" data-id="${id}">Скрыть подсказку</button></div></div>`}
+      ${S.safetySeen[id] ? '' : `<div class="note" style="margin:12px 16px 0">${I.shield}<div class="grow">Первую встречу назначайте днём в людном месте. Не отправляйте адрес и номер квартиры.<button class="btn sm ghost" data-act="safety-ok" data-id="${esc(id)}">Скрыть подсказку</button></div></div>`}
       <div class="msgs" id="msgs">${msgs || '<div class="empty"><h3>Сообщений пока нет</h3><p>Напишите, когда вы обычно гуляете, и договоритесь о месте.</p></div>'}</div>
-      <form class="send" data-form="send" data-id="${id}">
+      <form class="send" data-form="send" data-id="${esc(id)}">
         <label for="msg">Сообщение ${esc(c.to)}</label>
-        <input class="input" id="msg" data-chat="${id}" autocomplete="off" value="${esc(S.msgDraft[id] || '')}" enterkeyhint="send">
+        <input class="input" id="msg" data-chat="${esc(id)}" autocomplete="off" value="${esc(S.msgDraft[id] || '')}" enterkeyhint="send">
         <button class="icon-btn fill tip-up" aria-label="Отправить сообщение" data-tip="Отправить сообщение, Enter">${I.send}</button>
       </form>
     </div>`;
@@ -625,8 +632,14 @@
     let name = location.hash.slice(1);
     if (name === 'new-walk') name = 'new';
     if (!name) name = S.onboarded ? 'home' : 'welcome';
-    const base = name.split('-')[0];
+    const base = name.split('-')[0], ref = name.slice(base.length + 1);
     if (!S.onboarded && !OPEN.includes(base)) demoFill();
+    if ((base === 'chat' && !openChat(ref)) || (base === 'mom' && !openMom(ref))) {
+      const m = momById(ref), blocked = m && S.blocked.includes(ref);
+      name = base === 'chat' ? 'chats' : 'home';
+      history.replaceState(null, '', '#' + name);
+      toast(blocked ? `Вы заблокировали ${m.acc}. Снять блокировку можно в профиле.` : 'Ссылка устарела: такого чата или профиля нет.');
+    }
     if (['area', 'child', 'about', 'verify'].includes(base) && !S.city) name = 'city';
     if (name === 'about' && S.onboarded && current !== 'about') aboutSnap = clone({ name: S.name, interests: S.interests, times: S.times });
     if (current === 'about' && name !== 'about' && aboutSnap) { Object.assign(S, aboutSnap); aboutSnap = null; save(); }
@@ -920,9 +933,9 @@
   const momMenu = (id, fromChat) => {
     const m = momById(id);
     openSheet(`<h2 id="sheet-title">${esc(m.name)}</h2>
-      <div class="btns">${fromChat ? `<a class="btn ghost" href="#mom-${id}">Открыть профиль</a>` : `<a class="btn ghost" href="#chat-${id}">Написать ${esc(m.dat)}</a>`}
-      <button class="btn danger-ghost" data-act="report" data-id="${id}">Пожаловаться</button>
-      <button class="btn danger-ghost" data-act="block" data-id="${id}">Заблокировать</button>${cancelBtn}</div>`);
+      <div class="btns">${fromChat ? `<a class="btn ghost" href="#mom-${esc(id)}">Открыть профиль</a>` : `<a class="btn ghost" href="#chat-${esc(id)}">Написать ${esc(m.dat)}</a>`}
+      <button class="btn danger-ghost" data-act="report" data-id="${esc(id)}">Пожаловаться</button>
+      <button class="btn danger-ghost" data-act="block" data-id="${esc(id)}">Заблокировать</button>${cancelBtn}</div>`);
   };
 
   const saveArea = commit => {
@@ -941,7 +954,7 @@
     if (!text) { input.focus(); return; }
     if (!force && ADDRESS.test(text)) {
       openSheet(`<h2 id="sheet-title">Похоже, это адрес</h2><p>Советуем не отправлять адрес и номер квартиры до личной встречи. Договоритесь о месте во дворе или в парке.</p>
-        <div class="btns"><button class="btn" data-act="edit-msg">Изменить сообщение</button><button class="btn ghost" data-act="send-check" data-id="${id}">Отправить как есть</button></div>`, null, 'dialog');
+        <div class="btns"><button class="btn" data-act="edit-msg">Изменить сообщение</button><button class="btn ghost" data-act="send-check" data-id="${esc(id)}">Отправить как есть</button></div>`, null, 'dialog');
       return;
     }
     addMsg(id, 'me', text); delete S.msgDraft[id]; save(); render();
