@@ -562,9 +562,9 @@
       <p class="hint">Так будет выглядеть окно сервиса. В прототипе входить в ${v.name} не нужно.</p>
       <p><b>Мама рядом</b> запрашивает:</p>
       <ul class="facts"><li>подтверждение, что ${v.id === 'gos' ? 'учётная запись подтверждена' : 'личность проверена банком'};</li><li>имя;</li><li>пол и дату рождения — только для проверки, мы их не сохраняем.</li></ul>
-      <div class="btns"><button class="btn" data-act="provider-allow" data-id="${id}">Разрешить</button><button class="btn ghost" data-act="provider-cancel">Отмена</button></div>
+      <div class="btns"><button class="btn" data-act="provider-allow" data-id="${id}">Разрешить</button><button class="btn ghost" data-act="provider-cancel">Отменить</button></div>
       <p class="lbl" style="margin-top:20px">Для прототипа: другой ответ сервиса</p>
-      <div class="row-btns">${[['young', 'Младше 18 лет'], ['male', 'Пол не женский'], ['nodata', 'Не передал пол и дату'], ['error', 'Сервис не отвечает']].map(([c, l]) => `<button class="back" data-act="provider-demo" data-id="${id}" data-case="${c}">${l}</button>`).join('')}</div>`, '[data-act="provider-allow"]');
+      <div class="row-btns">${[['young', 'Показать отказ по возрасту'], ['male', 'Показать отказ по полу'], ['nodata', 'Показать ответ без пола и даты'], ['error', 'Показать сбой сервиса']].map(([c, l]) => `<button class="back" data-act="provider-demo" data-id="${id}" data-case="${c}">${l}</button>`).join('')}</div>`, '[data-act="provider-allow"]');
   };
   // What the service would answer. The prototype can also show each refusal.
   const providerAnswer = kase => {
@@ -1169,8 +1169,8 @@
         const c = draftKids[i];
         if (!c.m || !c.y) return fail(i, c.m ? 'y' : 'm', 'Укажите месяц и год рождения');
         const n = ageMonths({ m: +c.m, y: +c.y });
-        if (n < 0) return fail(i, 'm', 'Этот месяц ещё не наступил');
-        if (n > 35) return fail(i, 'y', 'Подбираем мам с детьми до трёх лет');
+        if (n < 0) return fail(i, 'm', 'Этот месяц ещё не наступил. Выберите месяц рождения малыша');
+        if (n > 35) return fail(i, 'y', 'Подбираем мам с детьми до трёх лет. Проверьте год рождения');
       }
       S.children = draftKids.map(c => ({ m: +c.m, y: +c.y })); draftKids = null; syncKids(); save();
       if (S.onboarded) { toast('Сохранено'); go('profile'); } else go('about');
