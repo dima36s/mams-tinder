@@ -169,7 +169,7 @@
     ['area', 'Район и видимость', 'Другие мамы видят только район, а во время прогулки — зону: двор, парк или набережную. Адрес мы не спрашиваем, геопозиция не нужна.'],
     ['child', 'Возраст ребёнка', 'С ровесниками проще гулять: похожий режим сна и одни и те же площадки.'],
     ['about', 'О себе', 'Имя и интересы помогают начать разговор. Их видят только проверенные мамы.'],
-    ['verify', 'Подтверждение', 'Подтверждённый профиль защищает от фейков: в приложении только настоящие мамы. Через Госуслуги или по видеоселфи.']
+    ['verify', 'Подтверждение', 'Подтверждённый профиль защищает от фейков: в приложении только настоящие мамы. Через Госуслуги, Сбер ID, Т-ID или ВТБ ID.']
   ];
   // Form (wizard): step list on the left from 768px, the form on the right. Edits after sign-up are a plain Form page.
   const wizard = (n, inner, cls = '') => {
@@ -362,7 +362,7 @@
     ['Выходите гулять вместе', 'Включите «Гуляю сейчас» или запишитесь на прогулку. Мамы района видят только зону: двор, парк или набережную.']
   ];
   const SAFE = [
-    [I.shield, 'Только подтверждённые мамы', 'Каждый профиль подтверждён через Госуслуги или по видеоселфи. Видео удаляется сразу после проверки.'],
+    [I.shield, 'Только подтверждённые мамы', 'Каждый профиль подтверждён через Госуслуги или банк. Фото и видео лица мы не просим.'],
     [I.lock, 'Никаких адресов', 'Мы не спрашиваем адрес. Видны только район и зона прогулки.'],
     [I.user, 'Дети не на виду', 'Имя и фото ребёнка не нужны: в профиле только возраст.'],
     [I.chats, 'Сначала чат, потом встреча', 'Писать можно после взаимного согласия. Пожаловаться и заблокировать — в одно касание.']
@@ -371,7 +371,7 @@
     ['Кто увидит, где я живу?', 'Никто. Адрес мы не спрашиваем: другие мамы видят только район, а во время прогулки — зону вроде «Парк у пруда».'],
     ['Нужна ли геопозиция?', 'Нет. Зону прогулки вы выбираете сами, а геопозиция нужна только чтобы быстрее найти ваш город.'],
     ['Можно ли стать невидимой?', 'Да. Выберите статус «Скрыта»: вас не будет в «Мамы рядом», видеть вас будут только мамы из ваших чатов и прогулок.'],
-    ['Как проверяются мамы?', 'Через Госуслуги или по короткому видеоселфи. Видео смотрит модератор и удаляет после проверки.'],
+    ['Как проверяются мамы?', 'Через Госуслуги, Сбер ID, Т-ID или ВТБ ID: эти сервисы уже проверили личность. Мы получаем только отметку о проверке и имя, а пол и возраст сверяем один раз и не храним.'],
     ['Можно ли написать любой маме?', 'Сначала отправьте запрос на знакомство. Чат откроется, когда мама его примет.']
   ];
   const LAND_NAV = [['how', 'Как это работает'], ['safety', 'Безопасность'], ['first30', 'Чек-лист'], ['faq', 'Вопросы']];
@@ -419,7 +419,7 @@
   const auth = (why, inner) => `<div class="wiz"><aside class="wiz-side" aria-label="Вход">
       <a class="brand" href="#welcome"><span class="brand-mark" aria-hidden="true"></span>Мама рядом</a>
       <div class="wiz-why"><h2>Зачем этот шаг</h2><p>${why}</p></div>
-      <p class="wiz-foot">${I.shield}<span>Только подтверждённые мамы старше 18 лет. Без адреса и фото детей.</span></p>
+      <p class="wiz-foot">${I.shield}<span>Только подтверждённые мамы с 18 лет. Без адреса и фото детей.</span></p>
     </aside><div class="wiz-main"><div class="scr wizard has-bar">${inner}</div></div></div>`;
   const normPhone = v => { let d = String(v || '').replace(/\D/g, ''); if (d.length === 11 && /^[78]/.test(d)) d = d.slice(1); return d; };
   const validPhone = v => /^9\d{9}$/.test(normPhone(v));
@@ -521,29 +521,65 @@
     ${chipGroup('times', 'Когда обычно гуляете', ['Утром', 'Днём', 'Вечером'].map(a => [a, a]), v => S.times.includes(v), 'time', false)}
     ${S.onboarded ? barAct('about-cancel', 'Отменить', '<button class="btn" data-act="about-next">Сохранить изменения</button>') : bar('child', 'Назад', '<button class="btn" data-act="about-next">Перейти к проверке</button>')}`);
 
-  // Подтверждение: 11 из 16 доверяют подтверждённой личности, видеоселфи готовы пройти 4 — поэтому два способа.
-  let verifyWay = '';
+  // Подтверждение — только через сервисы, которые уже проверили человека. Своей биометрии нет (152-ФЗ ст. 11, 572-ФЗ).
+  let verifyMsg = '', refusedWhy = '';
   V.verify = () => {
-    const head = `${steps(5)}<div class="head"><div><h1>Подтвердите профиль</h1><p>«Мамы рядом», прогулки и чаты видят только подтверждённые мамы. Это главное правило безопасности.</p></div></div>`;
+    const head = `${steps(5)}<div class="head"><div><h1>Подтвердите профиль</h1><p>«Мамы рядом», прогулки и чаты видят только подтверждённые мамы. Выберите сервис, где ваша личность уже подтверждена.</p></div></div>`;
     if (S.verified) return wizard(5, `${head}
-      <div class="selfie passed" id="selfie">${I.check}</div>
-      <p class="hint" style="text-align:center" aria-live="polite">Профиль подтверждён ${S.verifyBy === 'video' ? 'по видеоселфи' : 'через Госуслуги'}.</p>
-      ${bar('about', 'Назад', '<button class="btn" data-act="finish">Перейти на главную</button>')}`);
-    if (verifyWay === 'video') return wizard(5, `${head}
-      <div class="selfie" id="selfie">${I.face}</div>
-      <div class="meter" id="meter" aria-hidden="true"><i></i></div>
-      <p class="hint" id="selfie-hint" style="text-align:center" aria-live="polite">Нужно 3 секунды: посмотрите в камеру и медленно поверните голову.</p>
-      <p class="hint" style="margin-top:16px">Видео смотрит только модератор, после проверки оно удаляется. В прототипе камера не включается.</p>
-      ${barAct('verify-back', 'Выбрать другой способ', '<button class="btn" data-act="record" id="rec-btn">Записать видеоселфи</button>')}`);
+      <div class="note">${I.check}<div class="grow">Профиль подтверждён ${verifierName(S.verifyBy)}.</div></div>
+      <div class="bar"><button class="btn" data-act="verify-continue">Продолжить</button></div>`);
     return wizard(5, `${head}
-      <div class="group verify-ways">
-        <div class="row"><span class="grow"><h3>Через Госуслуги <span class="small muted">рекомендуем</span></h3><p>Мы получим только отметку, что профиль настоящий. Паспортные данные не сохраняем.</p>
-          <div class="row-btns" style="margin-top:12px"><button class="btn sm" data-act="verify-gos" id="gos-btn">Подтвердить через Госуслуги</button></div></span></div>
-        <div class="row"><span class="grow"><h3>По видеоселфи</h3><p>3 секунды на камеру. Видео смотрит модератор и удаляет после проверки.</p>
-          <div class="row-btns" style="margin-top:12px"><button class="btn sm ghost" data-act="verify-video">Записать видеоселфи</button></div></span></div>
-      </div>
-      <p class="hint" id="verify-msg" aria-live="polite" style="margin-top:12px">В прототипе Госуслуги не открываются и камера не включается: проверка проходит сразу.</p>
-      ${bar('about', 'Назад', '')}`);
+      ${verifyMsg ? `<div class="note" role="status">${I.shield}<div class="grow">${verifyMsg}</div></div>` : ''}
+      <div class="group verify-ways">${D.verifiers.map(v => `<div class="row"><span class="grow"><h3>${v.name}${v.id === 'gos' ? ' <span class="small muted">рекомендуем</span>' : ''}</h3><p>Мы получим: ${v.gets.charAt(0).toLowerCase() + v.gets.slice(1)}.</p>
+          <div class="row-btns" style="margin-top:12px"><button class="btn sm ${v.id === 'gos' ? '' : 'ghost'}" data-act="verify-start" data-id="${v.id}">Подтвердить ${v.via}</button></div></span></div>`).join('')}</div>
+      <p class="hint" style="margin-top:12px">Без подтверждения зарегистрироваться нельзя: так мы бережём безопасность мам. Т-ID можно получить без счёта в Т-Банке — представитель банка приедет и сфотографирует паспорт.</p>
+      ${barAct('consent-cancel', 'Отменить вход', '')}`);
+  };
+  V.refused = () => !refusedWhy ? V.welcome() : auth('Это правило защищает мам и детей на встречах.', `
+    <div class="head"><div><h1>Регистрация недоступна</h1><p>${refusedWhy === 'age' ? 'Зарегистрироваться в «Маме рядом» могут мамы с 18 лет.' : 'Зарегистрироваться в «Маме рядом» могут только мамы.'}</p></div></div>
+    <p>Мы не сохранили ни номер телефона, ни данные из сервиса.</p>
+    <p class="hint">Подробнее — в <a href="#doc-rules">правилах сервиса</a>.</p>
+    ${barAct('refused-exit', 'Выйти', '')}`);
+  // Заглушка окна сервиса. В продукте — переход в сервис по OAuth/OpenID Connect, ответ проверяет наш сервер.
+  const providerSheet = id => {
+    const v = D.verifiers.find(x => x.id === id);
+    openSheet(`<h2 id="sheet-title">${v.name}</h2>
+      <p class="hint">Так будет выглядеть окно сервиса. В прототипе входить в ${v.name} не нужно.</p>
+      <p><b>Мама рядом</b> запрашивает:</p>
+      <ul class="facts"><li>подтверждение, что ${v.id === 'gos' ? 'учётная запись подтверждена' : 'личность проверена банком'};</li><li>имя;</li><li>пол и дату рождения — только для проверки, мы их не сохраняем.</li></ul>
+      <div class="btns"><button class="btn" data-act="provider-allow" data-id="${id}">Разрешить</button><button class="btn ghost" data-act="provider-cancel">Отмена</button></div>
+      <p class="lbl" style="margin-top:20px">Для прототипа: другой ответ сервиса</p>
+      <div class="row-btns">${[['young', 'Младше 18 лет'], ['male', 'Пол не женский'], ['nodata', 'Не передал пол и дату'], ['error', 'Сервис не отвечает']].map(([c, l]) => `<button class="back" data-act="provider-demo" data-id="${id}" data-case="${c}">${l}</button>`).join('')}</div>`, '[data-act="provider-allow"]');
+  };
+  // What the service would answer. The prototype can also show each refusal.
+  const providerAnswer = kase => {
+    if (kase === 'error') return null;
+    const birth = now(); birth.setFullYear(birth.getFullYear() - (kase === 'young' ? 17 : 29));
+    return kase === 'nodata' ? { name: 'Ирина' } : { name: 'Ирина', gender: kase === 'male' ? 'm' : 'f', birth };
+  };
+  // Женщина 18 лет и старше. Пол и дата рождения живут только внутри этой проверки.
+  const checkPerson = p => {
+    if (!p.gender || !p.birth) return 'nodata';
+    const d = now(); let age = d.getFullYear() - p.birth.getFullYear();
+    if (d.getMonth() < p.birth.getMonth() || (d.getMonth() === p.birth.getMonth() && d.getDate() < p.birth.getDate())) age--;
+    return age < 18 ? 'age' : p.gender !== 'f' ? 'gender' : 'ok';
+  };
+  const verifyDone = (id, kase) => {
+    const v = D.verifiers.find(x => x.id === id), btn = document.querySelector('.sheet [data-act="provider-allow"]');
+    document.querySelectorAll('.sheet button').forEach(b => { b.disabled = true; });
+    if (btn) btn.textContent = 'Проверяем…';
+    later(1200, () => {
+      closeSheet(true);
+      const answer = providerAnswer(kase), verdict = answer ? checkPerson(answer) : 'error';
+      const say = msg => { if (current === 'verify') { verifyMsg = msg; rerender('.verify-ways button'); } else toast(msg); };
+      if (verdict === 'error') return say(`${v.name} сейчас не отвечает. Выберите другой способ или попробуйте позже.`);
+      if (verdict === 'nodata') return say('Этот сервис не передал данные для проверки. Выберите другой способ.');
+      if (verdict !== 'ok') { refusedWhy = verdict; S = fresh(); save(); go('refused'); return; }
+      Object.assign(S, { signedIn: true, pending: {}, verified: true, verifyBy: id, verifiedAt: today() });
+      if (!S.name) S.name = answer.name;
+      verifyMsg = ''; save(); toast(`Профиль подтверждён ${v.via}`);
+      go(S.onboarded ? 'home' : nextStep() || 'about');
+    });
   };
 
   // Главная — Dashboard: one glance at each section, then leave to it. Nothing is edited here; the status opens its own sheet.
@@ -569,7 +605,7 @@
         ${row('walks', I.walks, 'Прогулки', next ? `Ближайшая: ${esc(dayLabel(next.day).toLowerCase())} в ${esc(next.time)}, ${esc(zoneById(next.zone).name)}` : 'Вы пока никуда не записались')}
         ${row('chats', I.chats, 'Чаты', chatLine, reqs || unread ? 'unread' : '')}
         ${row('checklist', I.list, 'Первые 30 дней', `Документы и выплаты: сделано ${done} из ${all.length}`)}
-        ${row('profile', I.user, 'Профиль', `${S.verified ? (S.verifyBy === 'video' ? 'Подтверждён по видеоселфи' : 'Подтверждён через Госуслуги') : 'Не подтверждён'}. Ребёнок ${esc(S.kids.join(', '))}`)}
+        ${row('profile', I.user, 'Профиль', `${S.verified ? 'Подтверждён ' + verifierName(S.verifyBy) : 'Не подтверждён'}. Ребёнок ${esc(S.kids.join(', '))}`)}
       </div>
     </div>`;
   };
@@ -749,7 +785,7 @@
     <nav class="set-nav" aria-label="Разделы профиля">${SET.map(([id, l]) => `<button data-act="jump" data-to="${id}">${l}</button>`).join('')}</nav>
     <div>
     <div class="me">${myAva('lg')}<div><h1>${esc(S.name)} ${okBadge}</h1><p>Ребёнок ${esc(S.kids.join(', '))}</p></div></div>
-    <div class="note">${I.shield}<div class="grow">Профиль подтверждён ${S.verifyBy === 'video' ? 'по видеоселфи' : 'через Госуслуги'}. Значок проверки видят другие мамы.</div></div>
+    <div class="note">${I.shield}<div class="grow">Профиль подтверждён ${verifierName(S.verifyBy)}. Значок проверки видят другие мамы.</div></div>
     <h2 class="sec" id="set-place">Город и район</h2>
     <div class="group">
       <a class="row link" href="#city"><span class="grow"><h3>Город</h3><p>${esc(cityName())}</p></span>${chev}</a>
@@ -817,10 +853,11 @@
     ['walks', 'Прогулки'], ['new-walk', 'Новая прогулка'], ['chats', 'Чаты и запросы'], ['chat-anya', 'Чат с мамой'], ['checklist', 'Первые 30 дней'], ['profile', 'Мой профиль']];
   // Регистрация идёт по шагам: вход → согласие → подтверждение → анкета. Ссылка дальше текущего шага ведёт на него.
   const FLOW = ['consent', 'verify', 'city', 'area', 'child', 'about'];
-  const FREE = ['welcome', 'login', 'code', 'doc', 'checklist'];
+  const FREE = ['welcome', 'login', 'code', 'doc', 'checklist', 'refused'];
   const nextStep = () => !S.signedIn ? 'login' : !S.consentAt ? 'consent' : !S.verified ? 'verify' : !S.city ? 'city' : !S.area ? 'area' : !S.children.length ? 'child' : !S.name ? 'about' : null;
   const gate = base => {
     if (base === 'code' && !S.pending.phone) return 'login';
+    if (base === 'consent' && !S.signedIn && S.pending.provider) return null;
     if (!S.signedIn) {
       if (FLOW.includes(base)) return 'login';
       if (FREE.includes(base)) return null;
@@ -1051,6 +1088,7 @@
       const box = document.getElementById('consent-ok');
       if (!box.checked) { document.getElementById('consent-err').hidden = false; box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
       S.consentAt = today(); save();
+      if (S.pending.provider) { providerSheet(S.pending.provider); return; }
       go(nextStep() || 'about');
     },
     'consent-cancel': () => { Object.assign(S, { signedIn: false, pending: {} }); if (!S.onboarded) S.phone = ''; save(); go('welcome'); },
@@ -1102,21 +1140,19 @@
       S.name = input.value.trim(); aboutSnap = null; save();
       if (S.onboarded) { toast('Изменения сохранены'); go('profile'); } else go('verify');
     },
-    'record': el => {
-      const box = document.getElementById('selfie'), hint = document.getElementById('selfie-hint');
-      el.disabled = true; el.textContent = 'Записываем…';
-      box.classList.add('rec'); document.getElementById('meter').classList.add('run');
-      hint.textContent = 'Медленно поверните голову влево и вправо.';
-      later(3000, () => {
-        S.verified = true; S.verifyBy = 'video'; verifyWay = ''; save();
-        if (current === 'verify') {
-          render();
-          document.querySelector('[data-act="finish"]')?.focus();
-          toast('Профиль подтверждён. Видео удалено после проверки.');
-        }
-      });
+    'verify-start': el => { verifyMsg = ''; providerSheet(el.dataset.id); },
+    'verify-continue': () => go(S.onboarded ? 'home' : nextStep() || 'about'),
+    'provider-allow': el => verifyDone(el.dataset.id, 'ok'),
+    'provider-demo': el => verifyDone(el.dataset.id, el.dataset.case),
+    'provider-cancel': () => {
+      closeSheet();
+      if (current === 'verify') { verifyMsg = 'Подтверждение отменено. Выберите другой способ.'; rerender(); } else toast('Вход через Госуслуги отменён');
     },
-    'finish': () => { S.onboarded = true; save(); go('home'); },
+    'refused-exit': () => { refusedWhy = ''; go('welcome'); },
+    'login-gos': () => {
+      S.pending = { provider: 'gos' }; save();
+      if (S.consentAt) providerSheet('gos'); else go('consent');
+    },
     'edit-area': () => {
       const btn = document.querySelector('#where button'), input = document.getElementById('where-input');
       btn.setAttribute('data-off', ''); input.removeAttribute('data-off'); input.tabIndex = 0;
@@ -1185,12 +1221,6 @@
       rerender(); toast(`Теперь можно переписываться с ${m.ins}`, { to: 'chat-' + id, label: 'Открыть чат' });
     },
     'req-decline': el => { const m = momById(el.dataset.id); S.requestsIn = S.requestsIn.filter(x => x.mom !== m.id); save(); rerender(); toast(`Запрос отклонён. ${m.name} об этом не узнает.`); },
-    'verify-gos': el => {
-      el.disabled = true; el.textContent = 'Проверяем…';
-      later(1200, () => { S.verified = true; S.verifyBy = 'gos'; save(); if (current === 'verify') { render(); document.querySelector('[data-act="finish"]')?.focus(); } toast('Профиль подтверждён через Госуслуги'); });
-    },
-    'verify-video': () => { verifyWay = 'video'; render(); document.getElementById('rec-btn')?.focus(); },
-    'verify-back': () => { verifyWay = ''; render(); document.getElementById('gos-btn')?.focus(); },
     'meet-rules': () => openSheet(`<h2 id="sheet-title">Как безопасно встретиться</h2><p>Пять правил перед первой прогулкой.</p>
       <ol class="rules">${['Сначала спишитесь в чате и договоритесь о месте.', 'Первую встречу назначайте днём в людном месте: в парке, во дворе, у входа в торговый центр.', 'Не отправляйте адрес, номер квартиры и подъезда.', 'Предупредите близких, с кем и где гуляете.', 'Если что-то насторожило, уйдите и пожалуйтесь: модератор разберётся в течение суток.'].map(t => `<li>${t}</li>`).join('')}</ol>
       <div class="btns"><button class="btn ghost" data-act="close-sheet">Закрыть правила</button></div>`),
@@ -1318,7 +1348,7 @@
     'setting': el => { const k = el.dataset.k; S.settings[k] = !S.settings[k]; el.setAttribute('aria-checked', S.settings[k]); save(); },
     'rules': () => openSheet(`<h2 id="sheet-title">Правила сообщества</h2><p>Коротко о том, что делает приложение безопасным.</p>
       <div class="group">
-      <div class="row"><span class="grow"><h3>Только подтверждённые мамы</h3><p>Каждый профиль подтверждён через Госуслуги или по видеоселфи.</p></span></div>
+      <div class="row"><span class="grow"><h3>Только подтверждённые мамы</h3><p>Каждый профиль подтверждён через Госуслуги или банк.</p></span></div>
       <div class="row"><span class="grow"><h3>Сначала знакомство в чате</h3><p>Писать можно после того, как мама примет запрос.</p></span></div>
       <div class="row"><span class="grow"><h3>Никаких адресов</h3><p>Мы показываем только зону: двор, парк, набережную.</p></span></div>
       <div class="row"><span class="grow"><h3>Без рекламы и продаж</h3><p>Профили, которые продают или собирают деньги, блокируются.</p></span></div>

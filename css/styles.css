@@ -170,15 +170,6 @@ textarea.input { min-height: 88px; resize: vertical; }
 .note { display: flex; gap: 12px; padding: 12px 16px; border-radius: 16px; background: var(--pine-soft); border: 1px solid var(--line); font-size: var(--fs-2nd); line-height: 1.5; margin: 16px 0; }
 .note svg { flex: none; color: var(--pine); }
 .note .grow { flex: 1; display: grid; gap: 8px; justify-items: start; }
-.selfie { width: 216px; height: 216px; margin: 16px auto; border-radius: 50%; background: var(--card); border: 2px dashed var(--edge); display: grid; place-items: center; }
-.selfie svg { width: 120px; height: 120px; color: var(--muted); }
-.selfie.rec { border: 2px solid var(--rowan); }
-.selfie.passed { border: 2px solid var(--pine); background: var(--pine-soft); }
-.selfie.passed svg { color: var(--pine); }
-.meter { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 0 auto 12px; width: 216px; }
-.meter i { display: block; height: 100%; background: var(--rowan); transform-origin: left; transform: scaleX(0); }
-/* Functional timer, not a UI transition: the bar runs for the length of the recording (3 s). */
-.meter.run i { transition: transform 3000ms linear; transform: scaleX(1); }
 
 /* Grouped lists: L1 surface with hairlines (Apple inset grouped) */
 .group { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 0 16px; }
