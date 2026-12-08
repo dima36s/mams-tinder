@@ -381,13 +381,13 @@
       <a class="brand" href="#welcome"><span class="brand-mark" aria-hidden="true"></span>Мама рядом</a>
       <nav class="land-links" aria-label="Разделы страницы">${LAND_NAV.map(([id, l]) => `<button data-act="jump" data-to="${id}">${l}</button>`).join('')}</nav>
       <details class="land-menu"><summary>Разделы${chev}</summary><nav aria-label="Разделы страницы">${LAND_NAV.map(([id, l]) => `<button data-act="jump" data-to="${id}">${l}</button>`).join('')}</nav></details>
-      <div class="row-btns"><button class="btn sm ghost" data-act="screens" aria-haspopup="dialog">Экраны прототипа</button><a class="btn sm" href="#city">Начать</a></div>
+      <div class="row-btns"><button class="btn sm ghost" data-act="screens" aria-haspopup="dialog">Экраны прототипа</button><a class="btn sm" href="#login">Начать</a></div>
     </header>
     <section class="land-hero">
       <div class="hero-text">
         <h1>Найдите маму для прогулки в своём дворе</h1>
         <p>Мама рядом показывает, кто из мам с малышами того же возраста сейчас гуляет поблизости. Работает в любом городе России.</p>
-        <div class="row-btns"><a class="btn" href="#city">Начать</a><a class="btn ghost" href="#checklist">Открыть чек-лист для новорождённого</a></div>
+        <div class="row-btns"><a class="btn" href="#login">Начать</a><a class="btn ghost" href="#checklist">Открыть чек-лист для новорождённого</a></div>
         <p class="hint">Без адреса и фото детей. Только проверенные мамы.</p>
       </div>
       <div class="hero-art">${welcomeArt()}</div>
@@ -411,17 +411,48 @@
       <h2>Частые вопросы</h2>
       <div class="group">${FAQ.map(([q, a]) => `<details class="faq"><summary><span>${q}</span>${chev}</summary><p>${a}</p></details>`).join('')}</div>
     </section>
-    <section class="land-cta"><h2>Выходите гулять не одна</h2><p>Пять коротких шагов, и вы увидите мам вашего района.</p><a class="btn" href="#city">Начать</a></section>
+    <section class="land-cta"><h2>Выходите гулять не одна</h2><p>Пять коротких шагов, и вы увидите мам вашего района.</p><a class="btn" href="#login">Начать</a></section>
     <footer class="land-foot"><p>Мама рядом — кликабельный прототип. Мамы и сообщения вымышлены, данные хранятся только в вашем браузере.</p>
       <div class="row-btns"><button class="back" data-act="screens" aria-haspopup="dialog">Экраны прототипа</button><a class="back" href="https://github.com/dima36s/mams-tinder" target="_blank" rel="noopener">Открыть код на GitHub</a></div></footer>
   </div>`;
+  // Вход, код и согласие — Form до анкеты: та же раскладка, что у шагов, но без счётчика шагов.
+  const auth = (why, inner) => `<div class="wiz"><aside class="wiz-side" aria-label="Вход">
+      <a class="brand" href="#welcome"><span class="brand-mark" aria-hidden="true"></span>Мама рядом</a>
+      <div class="wiz-why"><h2>Зачем этот шаг</h2><p>${why}</p></div>
+      <p class="wiz-foot">${I.shield}<span>Только подтверждённые мамы старше 18 лет. Без адреса и фото детей.</span></p>
+    </aside><div class="wiz-main"><div class="scr wizard has-bar">${inner}</div></div></div>`;
+  const normPhone = v => { let d = String(v || '').replace(/\D/g, ''); if (d.length === 11 && /^[78]/.test(d)) d = d.slice(1); return d; };
+  const validPhone = v => /^9\d{9}$/.test(normPhone(v));
+  const fmtPhone = d => d && d.length === 10 ? `+7 ${d.slice(0, 3)} ${d.slice(3, 6)}-${d.slice(6, 8)}-${d.slice(8)}` : '';
+  const PHONE_ERR = 'Введите номер мобильного: 10 цифр после +7';
+  V.login = () => auth('Номер нужен только для входа: другие мамы его не видят. Через Госуслуги вход и подтверждение профиля проходят за один шаг.', `
+    <div class="head"><div><h1>Вход и регистрация</h1><p>Пришлём код в SMS. Если аккаунта ещё нет, создадим его.</p></div></div>
+    <div class="field"><label for="phone">Номер мобильного телефона <span class="req" aria-hidden="true">*</span></label>
+      <div class="phone"><span class="pre" aria-hidden="true">+7</span><input id="phone" class="input" type="tel" inputmode="tel" autocomplete="tel-national" enterkeyhint="send" data-enter="login-send" placeholder="912 345-67-89" data-req="phone-err" aria-required="true" aria-describedby="phone-err" value="${esc(S.pending.phone || '')}"></div>
+      <p class="err" id="phone-err" hidden>${PHONE_ERR}</p></div>
+    <p class="hint">Нажимая «Получить код», вы принимаете <a href="#doc-rules">правила сервиса</a>. Как мы обращаемся с данными — в <a href="#doc-policy">политике обработки данных</a>.</p>
+    <div class="or" aria-hidden="true"><span>или</span></div>
+    <button class="btn ghost wide" data-act="login-gos">Войти через Госуслуги</button>
+    ${bar('welcome', 'Назад', '<button class="btn" data-act="login-send">Получить код</button>')}`);
+  V.code = () => auth('Код подтверждает, что номер ваш. Другие мамы номер не видят.', `
+    <div class="head"><div><h1>Введите код</h1><p>Отправили SMS на ${fmtPhone(S.pending.phone)}.</p></div></div>
+    <div class="field"><label for="sms">Код из SMS <span class="req" aria-hidden="true">*</span></label>
+      <input id="sms" class="input code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="4" enterkeyhint="done" data-enter="code-check" data-req="sms-err" aria-required="true" aria-describedby="sms-err sms-hint">
+      <p class="err" id="sms-err" hidden>Введите 4 цифры из SMS</p>
+      <p class="hint" id="sms-hint">В прототипе SMS не приходит. Введите 1234.</p></div>
+    <button class="back" data-act="code-resend" id="resend" disabled>Отправить код ещё раз через <span id="resend-s">60</span> с</button>
+    ${barAct('code-edit', 'Изменить номер', '<button class="btn" data-act="code-check">Продолжить</button>')}`);
+
+  V.consent = () => auth('', '<div class="head"><div><h1>Согласие на обработку данных</h1></div></div>');
+
   V.welcome = () => mqWide.matches ? landing() : `<div class="welcome">
     <div class="art">${welcomeArt()}</div>
     <div class="body">
       <h1>Мама рядом</h1>
       <p>Находите мам с малышами того же возраста в своём дворе и выходите гулять вместе. Работает в любом городе России.</p>
       <div class="btns">
-        <a class="btn" href="#city">Начать</a>
+        <a class="btn" href="#login">Зарегистрироваться</a>
+        <a class="btn ghost" href="#login">Войти</a>
         <a class="btn ghost" href="#checklist">Открыть чек-лист для новорождённого</a>
         <button class="back" style="justify-self:center" data-act="screens" aria-haspopup="dialog">Экраны прототипа</button>
       </div>
@@ -668,7 +699,7 @@
   };
 
   const checkExtra = () => `<p class="hint" style="margin-top:16px">Тексты прототипа перед запуском проверяет юрист: сроки и правила выплат меняются.</p>
-      ${S.onboarded ? '' : `<div class="panel"><h3>Ищете компанию для прогулок?</h3><p>Найдём мам с малышами того же возраста в вашем районе.</p><a class="btn sm" href="#city">Начать</a></div>`}`;
+      ${S.onboarded ? '' : `<div class="panel"><h3>Ищете компанию для прогулок?</h3><p>Найдём мам с малышами того же возраста в вашем районе.</p><a class="btn sm" href="#login">Начать</a></div>`}`;
   V.checklist = () => {
     const all = D.checklist.flatMap(g => g.items), d = all.filter(i => S.done[i.id]).length, tab = S.todoTab;
     const keep = it => tab === 'all' || (tab === 'left' ? !S.done[it.id] : !!S.done[it.id]);
@@ -762,18 +793,51 @@
   const SCREENS = [['welcome', 'Приветствие'], ['city', 'Выбор города'], ['area', 'Район и видимость'], ['child', 'Возраст ребёнка'], ['about', 'О себе'], ['verify', 'Подтверждение профиля'],
     ['intro', 'Подсказки при первом входе'], ['home', 'Главная'], ['moms', 'Мамы рядом: поиск и фильтры'], ['mom-anya', 'Профиль мамы'], ['mom-marina', 'Входящий запрос на знакомство'],
     ['walks', 'Прогулки'], ['new-walk', 'Новая прогулка'], ['chats', 'Чаты и запросы'], ['chat-anya', 'Чат с мамой'], ['checklist', 'Первые 30 дней'], ['profile', 'Мой профиль']];
-  const OPEN = ['welcome', 'city', 'area', 'child', 'about', 'verify', 'checklist'];
+  // Регистрация идёт по шагам: вход → согласие → подтверждение → анкета. Ссылка дальше текущего шага ведёт на него.
+  const FLOW = ['consent', 'verify', 'city', 'area', 'child', 'about'];
+  const FREE = ['welcome', 'login', 'code', 'doc', 'checklist'];
+  const nextStep = () => !S.signedIn ? 'login' : !S.consentAt ? 'consent' : !S.verified ? 'verify' : !S.city ? 'city' : !S.area ? 'area' : !S.children.length ? 'child' : !S.name ? 'about' : null;
+  const gate = base => {
+    if (base === 'code' && !S.pending.phone) return 'login';
+    if (!S.signedIn) {
+      if (FLOW.includes(base)) return 'login';
+      if (FREE.includes(base)) return null;
+      if (S.onboarded) return 'login';
+      demoFill(); return null;
+    }
+    if (S.onboarded) return ['login', 'code', 'consent'].includes(base) ? 'home' : null;
+    if (['login', 'code'].includes(base)) return nextStep() || 'about';
+    if (['welcome', 'doc', 'checklist'].includes(base)) return null;
+    const step = nextStep() || 'about';
+    return FLOW.includes(base) && FLOW.indexOf(base) <= FLOW.indexOf(step) ? null : step;
+  };
   // Bottom tabs on a phone get the short name; the sidebar has room for the full one.
   const TABS = [['home', 'Главная', I.home], ['moms', 'Мамы рядом', I.near, 'Мамы'], ['walks', 'Прогулки', I.walks], ['chats', 'Чаты', I.chats], ['profile', 'Профиль', I.user]];
   let first = true;
 
+  let resendTick = null;
+  const startResend = () => {
+    clearInterval(resendTick);
+    let left = 60;
+    const btn = document.getElementById('resend'); if (!btn) return;
+    btn.disabled = true; btn.innerHTML = 'Отправить код ещё раз через <span id="resend-s">60</span> с';
+    resendTick = setInterval(() => {
+      left -= 1;
+      const b = document.getElementById('resend');
+      if (!b) { clearInterval(resendTick); return; }
+      if (left > 0) { document.getElementById('resend-s').textContent = left; return; }
+      clearInterval(resendTick); b.disabled = false; b.textContent = 'Отправить код ещё раз';
+    }, 1000);
+  };
   let navigating = false; // set by route(): the URL already moved, so a sheet open at that moment must not step back again
   const render = () => {
     const i = current.indexOf('-');
     const base = i > 0 ? current.slice(0, i) : current, id = i > 0 ? current.slice(i + 1) : '';
     closeSheet(true, navigating);
     navigating = false;
+    clearInterval(resendTick);
     view.innerHTML = (Object.hasOwn(V, base) ? V[base] : V.home)(id);
+    if (base === 'code') startResend();
     const chrome = S.onboarded && ['home', 'moms', 'walks', 'chats', 'chat', 'new', 'checklist', 'profile', 'mom', 'city', 'area', 'about'].includes(base);
     appEl.classList.toggle('chrome', chrome);
     side.hidden = !chrome;
@@ -798,7 +862,8 @@
     // A link can put anything after #. Only real screens open: #constructor or #__proto__ would otherwise reach Object's own methods and blank the page or print the link text.
     if (!Object.hasOwn(V, name.split('-')[0])) { name = S.onboarded ? 'home' : 'welcome'; history.replaceState(null, '', '#' + name); }
     const base = name.split('-')[0], ref = name.slice(base.length + 1);
-    if (!S.onboarded && !OPEN.includes(base)) demoFill();
+    const to = gate(base);
+    if (to) { history.replaceState(null, '', '#' + to); route(); return; }
     if ((base === 'chat' && !openChat(ref)) || (base === 'mom' && !openMom(ref))) {
       const m = momById(ref), blocked = m && S.blocked.includes(ref);
       // A mom's chat opens only after she accepted: a link to it goes to her profile instead.
@@ -811,7 +876,6 @@
       }
       history.replaceState(null, '', '#' + name);
     }
-    if (['area', 'child', 'about', 'verify'].includes(base) && !S.city) name = 'city';
     if (name === 'about' && S.onboarded && current !== 'about') aboutSnap = clone({ name: S.name, interests: S.interests, times: S.times });
     if (current === 'about' && name !== 'about' && aboutSnap) { Object.assign(S, aboutSnap); aboutSnap = null; save(); }
     if (current === 'new' && name !== 'new' && S.walkDraft && S.walkDraft.dirty) toast('Черновик прогулки сохранён. Вернитесь, чтобы закончить.', { to: 'new-walk', label: 'Вернуться к черновику' });
@@ -871,6 +935,11 @@
     input.setAttribute('aria-invalid', on ? 'true' : 'false');
   };
   let keepErr = false;
+  const fieldErr = (input, text, focus = true) => {
+    const err = document.getElementById(input.dataset.req); if (err) err.textContent = text;
+    showErr(input, true); if (focus) { keepErr = true; input.focus(); keepErr = false; }
+    return false;
+  };
   const requireValue = input => { const ok = !!input.value.trim(); showErr(input, !ok); if (!ok) { keepErr = true; input.focus(); keepErr = false; } return ok; };
 
   // ---------- sheets ----------
@@ -940,6 +1009,21 @@
       go('welcome');
       toast('Данные прототипа сброшены');
     },
+    'login-send': () => {
+      const input = document.getElementById('phone'), d = normPhone(input.value);
+      if (!validPhone(d)) return fieldErr(input, PHONE_ERR);
+      if (S.phone && S.phone !== d) return fieldErr(input, `В этом браузере уже есть аккаунт с номером, который заканчивается на ${S.phone.slice(-2)}. Войдите с ним или удалите аккаунт в профиле.`);
+      S.pending = { phone: d }; save(); go('code');
+    },
+    'code-check': () => {
+      const input = document.getElementById('sms'), v = input.value.replace(/\D/g, '');
+      if (v.length !== 4) return fieldErr(input, 'Введите 4 цифры из SMS');
+      if (v !== '1234') return fieldErr(input, 'Код не подошёл. Проверьте SMS или запросите новый код');
+      S.phone = S.pending.phone; S.pending = {}; S.signedIn = true; save();
+      go(S.onboarded ? 'home' : nextStep() || 'about');
+    },
+    'code-resend': () => { toast('Отправили новый код. В прототипе это снова 1234'); startResend(); document.getElementById('sms')?.focus(); },
+    'code-edit': () => go('login'),
     'pick-city': el => {
       S.city = D.cities.find(c => c.name === el.dataset.name); save();
       go('area');
@@ -1278,7 +1362,8 @@
   });
   document.addEventListener('focusout', e => {
     const t = e.target;
-    if (t.dataset && t.dataset.req && !t.value.trim()) showErr(t, true);
+    if (t.id === 'phone') { if (!validPhone(t.value)) fieldErr(t, PHONE_ERR, false); }
+    else if (t.dataset && t.dataset.req && !t.value.trim()) showErr(t, true);
     if (t.id === 'where-input') saveArea(true);
   });
   document.addEventListener('focusin', e => { const t = e.target; if (!keepErr && t.dataset && t.dataset.req && t.getAttribute('aria-invalid') === 'true') showErr(t, false); });
@@ -1287,6 +1372,7 @@
     if (e.target.dataset.form === 'send') doSend(e.target.dataset.id, false);
   });
   document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.dataset && e.target.dataset.enter && A[e.target.dataset.enter]) { e.preventDefault(); A[e.target.dataset.enter](e.target); return; }
     if (e.key === '/' && !sheetRoot.innerHTML && !e.target.closest('input, textarea') && document.getElementById('moms-q')) { e.preventDefault(); document.getElementById('moms-q').focus(); return; }
     if (e.target.id === 'where-input') {
       if (e.key === 'Enter') { e.preventDefault(); saveArea(true); }

@@ -584,3 +584,12 @@ textarea.input { min-height: 88px; resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- sign-in: phone with +7, one-time code, "or" divider ---------- */
+.phone { display: flex; align-items: stretch; gap: 8px; }
+.phone .pre { display: grid; place-items: center; min-width: 52px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 12px; background: var(--scr); font-size: var(--fs-body); color: var(--ink); }
+.phone .input { flex: 1; min-width: 0; }
+.input.code { max-width: 160px; letter-spacing: .3em; font-variant-numeric: tabular-nums; font-size: 20px; }
+.or { display: flex; align-items: center; gap: 12px; margin: 20px 0 12px; color: var(--muted); font-size: 14px; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.btn.wide { width: 100%; }
