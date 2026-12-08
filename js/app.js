@@ -755,7 +755,7 @@
     const base = i > 0 ? current.slice(0, i) : current, id = i > 0 ? current.slice(i + 1) : '';
     closeSheet(true, navigating);
     navigating = false;
-    view.innerHTML = (V[base] || V.home)(id);
+    view.innerHTML = (Object.hasOwn(V, base) ? V[base] : V.home)(id);
     const chrome = S.onboarded && ['home', 'moms', 'walks', 'chats', 'chat', 'new', 'checklist', 'profile', 'mom', 'city', 'area', 'about'].includes(base);
     appEl.classList.toggle('chrome', chrome);
     side.hidden = !chrome;
@@ -777,6 +777,8 @@
     if (!name) name = S.onboarded ? 'home' : 'welcome';
     let intro = false;
     if (name === 'intro') { name = 'home'; intro = true; history.replaceState(null, '', '#home'); }
+    // A link can put anything after #. Only real screens open: #constructor or #__proto__ would otherwise reach Object's own methods and blank the page or print the link text.
+    if (!Object.hasOwn(V, name.split('-')[0])) { name = S.onboarded ? 'home' : 'welcome'; history.replaceState(null, '', '#' + name); }
     const base = name.split('-')[0], ref = name.slice(base.length + 1);
     if (!S.onboarded && !OPEN.includes(base)) demoFill();
     if ((base === 'chat' && !openChat(ref)) || (base === 'mom' && !openMom(ref))) {
