@@ -590,3 +590,9 @@ textarea.input { min-height: 88px; resize: vertical; }
 .facts { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 8px; }
 .doc h1 { margin: 8px 0 4px; }
 .doc p { max-width: 68ch; }
+.kid-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 0 0 16px; padding: 0; border: 0; min-width: 0; }
+.kid-row legend { font-size: var(--fs-2nd); font-weight: 600; margin-bottom: 8px; padding: 0; }
+.kid-sel { display: grid; gap: 4px; flex: 1 1 140px; min-width: 0; }
+.kid-sel label { font-size: var(--fs-2nd); color: var(--muted); }
+.kid-sel .input { appearance: auto; }
+.input[aria-invalid=true]:is(select) { border-color: var(--rowan); }

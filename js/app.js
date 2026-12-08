@@ -85,6 +85,7 @@
   const rangeOf = n => n < 3 ? D.ages[0] : n < 6 ? D.ages[1] : n < 12 ? D.ages[2] : n < 24 ? D.ages[3] : D.ages[4];
   const kidAgeText = c => { const n = ageMonths(c), y = Math.floor(n / 12), m = n % 12; return y ? `${y} ${plural(y, ['год', 'года', 'лет'])}${m ? ` ${m} мес` : ''}` : `${n} мес`; };
   const syncKids = () => { if (S.children.length) S.kids = [...new Set(S.children.map(c => rangeOf(ageMonths(c))))]; };
+  const kidsText = () => S.children.length ? S.children.map(kidAgeText).join(' и ') : S.kids.join(', ');
   const verifierName = id => (D.verifiers.find(v => v.id === id) || D.verifiers[0]).via;
   let S = fresh();
   try {
@@ -165,15 +166,15 @@
   const steps = n => `<div class="steps" role="img" aria-label="Шаг ${n} из 5">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</div>`;
   const bar = (backTo, backLabel, primary) => `<div class="bar"><a class="btn ghost" href="#${backTo}">${backLabel}</a>${primary || ''}</div>`;
   const WIZ = [
+    ['verify', 'Подтверждение', 'Подтверждённый профиль защищает от фейков: в приложении только настоящие мамы. Через Госуслуги, Сбер ID, Т-ID или ВТБ ID.'],
     ['city', 'Город', 'Покажем мам и прогулки рядом с вами. Работает в любом городе России.'],
     ['area', 'Район и видимость', 'Другие мамы видят только район, а во время прогулки — зону: двор, парк или набережную. Адрес мы не спрашиваем, геопозиция не нужна.'],
-    ['child', 'Возраст ребёнка', 'С ровесниками проще гулять: похожий режим сна и одни и те же площадки.'],
-    ['about', 'О себе', 'Имя и интересы помогают начать разговор. Их видят только проверенные мамы.'],
-    ['verify', 'Подтверждение', 'Подтверждённый профиль защищает от фейков: в приложении только настоящие мамы. Через Госуслуги, Сбер ID, Т-ID или ВТБ ID.']
+    ['child', 'Ребёнок', 'С ровесниками проще гулять: похожий режим сна и одни и те же площадки.'],
+    ['about', 'О себе', 'Имя и интересы помогают начать разговор. Их видят только проверенные мамы.']
   ];
   // Form (wizard): step list on the left from 768px, the form on the right. Edits after sign-up are a plain Form page.
   const wizard = (n, inner, cls = '') => {
-    if (S.onboarded && [1, 2, 4].includes(n)) return `<div class="scr form has-bar ${cls}">${inner}</div>`;
+    if (S.onboarded && [2, 3, 4, 5].includes(n)) return `<div class="scr form has-bar ${cls}">${inner}</div>`;
     const list = WIZ.map(([id, t], i) => {
       const k = i + 1, st = k < n ? 'done' : k === n ? 'now' : '';
       const body = `<span class="num">${k < n ? I.check : k}</span><span>${t}</span>`;
@@ -481,18 +482,18 @@
     </div>
   </div>`;
 
-  V.city = () => wizard(1, `
-    ${S.onboarded ? '' : steps(1)}
+  V.city = () => wizard(2, `
+    ${S.onboarded ? '' : steps(2)}
     <div class="head"><div><h1>Ваш город</h1><p>Выберите город — дальше уточним район.</p></div></div>
     <div class="field" style="margin-top:0"><label for="city-q">Поиск по городу или региону</label>
       <input class="input" id="city-q" type="search" enterkeyhint="search" placeholder="Например, Тюмень" autocomplete="off"></div>
     <button class="geo" data-act="geo">${I.locate}Определить по геопозиции</button>
     <div id="geo-msg" aria-live="polite"></div>
     <div id="city-list">${cityList('')}</div>
-    ${bar(S.onboarded ? 'profile' : 'welcome', S.onboarded ? 'Отменить' : 'Назад', '')}`, 'picker');
+    ${bar(S.onboarded ? 'profile' : 'verify', S.onboarded ? 'Отменить' : 'Назад', '')}`, 'picker');
 
-  V.area = () => wizard(2, `
-    ${S.onboarded ? '' : steps(2)}
+  V.area = () => wizard(3, `
+    ${S.onboarded ? '' : steps(3)}
     <div class="head"><div><h1>Ваш район или ЖК</h1><p>${esc(cityName())}. Так мы найдём мам, которые гуляют там же, где вы.</p></div></div>
     <div class="field"><label for="area">Район, ЖК или микрорайон <span class="req" aria-hidden="true">*</span></label>
       <input id="area" class="input" data-req="area-err" placeholder="Например, ЖК «Северный» или Заречье" value="${esc(S.area)}" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" aria-required="true" aria-describedby="area-err">
@@ -503,32 +504,46 @@
       <p class="hint">«Гуляю сейчас» включается, только когда вы начинаете прогулку, и выключается после неё. Поменять статус можно в любой момент.</p></div>`}
     ${bar(S.onboarded ? 'profile' : 'city', S.onboarded ? 'Отменить' : 'Назад', '<button class="btn" data-act="area-next">Сохранить район</button>')}`);
 
-  V.child = () => wizard(3, `
-    ${steps(3)}
-    <div class="head"><div><h1>Сколько малышу?</h1><p>Подберём мам с детьми похожего возраста. Если детей несколько, выберите все варианты.</p></div></div>
-    ${chipGroup('kids', 'Возраст ребёнка', D.ages.map(a => [a, a]), v => S.kids.includes(v), 'kid', true)}
-    <p class="err" id="kids-err" hidden>Выберите возраст, чтобы мы подобрали мам с детьми того же возраста.</p>
-    <div class="note">${I.shield}<div class="grow">Имя и фото ребёнка мы не спрашиваем и никому не показываем.</div></div>
-    ${bar('area', 'Назад', '<button class="btn" data-act="child-next">Сохранить возраст</button>')}`);
-
-  V.about = () => wizard(4, `
+  // Ребёнок — месяц и год рождения (без дня). Диапазон для подбора считается из них; другим мамам виден только он.
+  const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+  let draftKids = null;
+  const kidRow = (c, i, n) => {
+    const y0 = now().getFullYear(), years = [y0, y0 - 1, y0 - 2, y0 - 3];
+    return `<fieldset class="kid-row"><legend>${n > 1 ? `Ребёнок ${i + 1}` : 'Дата рождения'}</legend>
+      <div class="kid-sel"><label for="kid-m-${i}">Месяц</label><select id="kid-m-${i}" class="input kid-m" data-i="${i}" aria-describedby="kids-err"><option value="">Выберите</option>${MONTHS.map((m, k) => `<option value="${k + 1}" ${+c.m === k + 1 ? 'selected' : ''}>${m.charAt(0).toUpperCase() + m.slice(1)}</option>`).join('')}</select></div>
+      <div class="kid-sel"><label for="kid-y-${i}">Год</label><select id="kid-y-${i}" class="input kid-y" data-i="${i}" aria-describedby="kids-err"><option value="">Выберите</option>${years.map(y => `<option value="${y}" ${+c.y === y ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+      ${n > 1 ? `<button class="back" data-act="child-remove" data-i="${i}" aria-label="Убрать ребёнка ${i + 1}">Убрать</button>` : ''}</fieldset>`;
+  };
+  V.child = () => {
+    if (!draftKids) draftKids = S.children.length ? clone(S.children) : [{ m: '', y: '' }];
+    return wizard(4, `
     ${S.onboarded ? '' : steps(4)}
+    <div class="head"><div><h1>Когда родился малыш?</h1><p>Месяц и год, без дня. Другие мамы видят только возраст, например «6–12 мес».</p></div></div>
+    <div id="kids">${draftKids.map((c, i) => kidRow(c, i, draftKids.length)).join('')}</div>
+    <p class="err" id="kids-err" hidden></p>
+    <button class="back" data-act="child-add">${I.plus}Добавить ещё ребёнка</button>
+    <div class="note">${I.shield}<div class="grow">Имя и фото ребёнка мы не спрашиваем и никому не показываем.</div></div>
+    ${S.onboarded ? barAct('child-cancel', 'Отменить', '<button class="btn" data-act="child-next">Сохранить</button>') : bar('area', 'Назад', '<button class="btn" data-act="child-next">Сохранить</button>')}`);
+  };
+
+  V.about = () => wizard(5, `
+    ${S.onboarded ? '' : steps(5)}
     <div class="head"><div><h1>Расскажите о себе</h1><p>Это увидят только проверенные мамы.</p></div></div>
     <div class="field"><label for="name">Как вас зовут <span class="req" aria-hidden="true">*</span></label>
       <input id="name" class="input" data-req="name-err" value="${esc(S.name)}" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" aria-required="true" aria-describedby="name-err">
       <p class="err" id="name-err" hidden>Напишите имя, чтобы мамам было как к вам обратиться.</p></div>
     ${chipGroup('interests', 'Что вам интересно', D.interests.map(a => [a, a]), v => S.interests.includes(v), 'interest', false)}
     ${chipGroup('times', 'Когда обычно гуляете', ['Утром', 'Днём', 'Вечером'].map(a => [a, a]), v => S.times.includes(v), 'time', false)}
-    ${S.onboarded ? barAct('about-cancel', 'Отменить', '<button class="btn" data-act="about-next">Сохранить изменения</button>') : bar('child', 'Назад', '<button class="btn" data-act="about-next">Перейти к проверке</button>')}`);
+    ${S.onboarded ? barAct('about-cancel', 'Отменить', '<button class="btn" data-act="about-next">Сохранить изменения</button>') : bar('child', 'Назад', '<button class="btn" data-act="about-next">Перейти на главную</button>')}`);
 
   // Подтверждение — только через сервисы, которые уже проверили человека. Своей биометрии нет (152-ФЗ ст. 11, 572-ФЗ).
   let verifyMsg = '', refusedWhy = '';
   V.verify = () => {
-    const head = `${steps(5)}<div class="head"><div><h1>Подтвердите профиль</h1><p>«Мамы рядом», прогулки и чаты видят только подтверждённые мамы. Выберите сервис, где ваша личность уже подтверждена.</p></div></div>`;
-    if (S.verified) return wizard(5, `${head}
+    const head = `${steps(1)}<div class="head"><div><h1>Подтвердите профиль</h1><p>«Мамы рядом», прогулки и чаты видят только подтверждённые мамы. Выберите сервис, где ваша личность уже подтверждена.</p></div></div>`;
+    if (S.verified) return wizard(1, `${head}
       <div class="note">${I.check}<div class="grow">Профиль подтверждён ${verifierName(S.verifyBy)}.</div></div>
       <div class="bar"><button class="btn" data-act="verify-continue">Продолжить</button></div>`);
-    return wizard(5, `${head}
+    return wizard(1, `${head}
       ${verifyMsg ? `<div class="note" role="status">${I.shield}<div class="grow">${verifyMsg}</div></div>` : ''}
       <div class="group verify-ways">${D.verifiers.map(v => `<div class="row"><span class="grow"><h3>${v.name}${v.id === 'gos' ? ' <span class="small muted">рекомендуем</span>' : ''}</h3><p>Мы получим: ${v.gets.charAt(0).toLowerCase() + v.gets.slice(1)}.</p>
           <div class="row-btns" style="margin-top:12px"><button class="btn sm ${v.id === 'gos' ? '' : 'ghost'}" data-act="verify-start" data-id="${v.id}">Подтвердить ${v.via}</button></div></span></div>`).join('')}</div>
@@ -605,7 +620,7 @@
         ${row('walks', I.walks, 'Прогулки', next ? `Ближайшая: ${esc(dayLabel(next.day).toLowerCase())} в ${esc(next.time)}, ${esc(zoneById(next.zone).name)}` : 'Вы пока никуда не записались')}
         ${row('chats', I.chats, 'Чаты', chatLine, reqs || unread ? 'unread' : '')}
         ${row('checklist', I.list, 'Первые 30 дней', `Документы и выплаты: сделано ${done} из ${all.length}`)}
-        ${row('profile', I.user, 'Профиль', `${S.verified ? 'Подтверждён ' + verifierName(S.verifyBy) : 'Не подтверждён'}. Ребёнок ${esc(S.kids.join(', '))}`)}
+        ${row('profile', I.user, 'Профиль', `${S.verified ? 'Подтверждён ' + verifierName(S.verifyBy) : 'Не подтверждён'}. Малыш: ${esc(kidsText())}`)}
       </div>
     </div>`;
   };
@@ -784,7 +799,7 @@
   V.profile = () => `<div class="scr settings"><div class="settings-grid">
     <nav class="set-nav" aria-label="Разделы профиля">${SET.map(([id, l]) => `<button data-act="jump" data-to="${id}">${l}</button>`).join('')}</nav>
     <div>
-    <div class="me">${myAva('lg')}<div><h1>${esc(S.name)} ${okBadge}</h1><p>Ребёнок ${esc(S.kids.join(', '))}</p></div></div>
+    <div class="me">${myAva('lg')}<div><h1>${esc(S.name)} ${okBadge}</h1><p>Малыш: ${esc(kidsText())}</p></div></div>
     <div class="note">${I.shield}<div class="grow">Профиль подтверждён ${verifierName(S.verifyBy)}. Значок проверки видят другие мамы.</div></div>
     <h2 class="sec" id="set-place">Город и район</h2>
     <div class="group">
@@ -924,6 +939,7 @@
     const to = base === 'doc' && !D.docs.some(d => d.id === ref) ? (S.onboarded ? 'home' : 'welcome') : gate(base);
     if (to) { history.replaceState(null, '', '#' + to); route(); return; }
     if (base === 'doc' && !current.startsWith('doc-')) docFrom = current;
+    if (base !== 'child') draftKids = null;
     if ((base === 'chat' && !openChat(ref)) || (base === 'mom' && !openMom(ref))) {
       const m = momById(ref), blocked = m && S.blocked.includes(ref);
       // A mom's chat opens only after she accepted: a link to it goes to her profile instead.
@@ -1122,14 +1138,21 @@
       S.area = input.value.trim(); save();
       if (S.onboarded) { toast('Район сохранён'); go('home'); } else go('child');
     },
-    'kid': el => {
-      const v = el.dataset.v; S.kids = S.kids.includes(v) ? S.kids.filter(x => x !== v) : S.kids.concat(v); save();
-      el.classList.toggle('on', S.kids.includes(v)); el.setAttribute('aria-pressed', S.kids.includes(v));
-      if (S.kids.length) document.getElementById('kids-err').hidden = true;
-    },
+    'child-add': () => { draftKids.push({ m: '', y: '' }); rerender(); document.getElementById(`kid-m-${draftKids.length - 1}`)?.focus(); },
+    'child-remove': el => { draftKids.splice(+el.dataset.i, 1); rerender(); document.getElementById('kid-m-0')?.focus(); },
+    'child-cancel': () => { draftKids = null; go('profile'); },
     'child-next': () => {
-      if (!S.kids.length) { document.getElementById('kids-err').hidden = false; document.querySelector('#kids .chip').focus(); return; }
-      go('about');
+      const err = document.getElementById('kids-err');
+      const fail = (i, field, text) => { err.textContent = text; err.hidden = false; const el = document.getElementById(`kid-${field}-${i}`); el.setAttribute('aria-invalid', 'true'); el.focus(); };
+      for (let i = 0; i < draftKids.length; i++) {
+        const c = draftKids[i];
+        if (!c.m || !c.y) return fail(i, c.m ? 'y' : 'm', 'Укажите месяц и год рождения');
+        const n = ageMonths({ m: +c.m, y: +c.y });
+        if (n < 0) return fail(i, 'm', 'Этот месяц ещё не наступил');
+        if (n > 35) return fail(i, 'y', 'Подбираем мам с детьми до трёх лет');
+      }
+      S.children = draftKids.map(c => ({ m: +c.m, y: +c.y })); draftKids = null; syncKids(); save();
+      if (S.onboarded) { toast('Сохранено'); go('profile'); } else go('about');
     },
     'interest': el => { const v = el.dataset.v; S.interests = S.interests.includes(v) ? S.interests.filter(x => x !== v) : S.interests.concat(v); el.classList.toggle('on'); el.setAttribute('aria-pressed', S.interests.includes(v)); save(); },
     'time': el => { const v = el.dataset.v; S.times = S.times.includes(v) ? S.times.filter(x => x !== v) : S.times.concat(v); el.classList.toggle('on'); el.setAttribute('aria-pressed', S.times.includes(v)); save(); },
@@ -1138,7 +1161,7 @@
       const input = document.getElementById('name');
       if (!requireValue(input)) return;
       S.name = input.value.trim(); aboutSnap = null; save();
-      if (S.onboarded) { toast('Изменения сохранены'); go('profile'); } else go('verify');
+      if (S.onboarded) { toast('Изменения сохранены'); go('profile'); } else { S.onboarded = true; save(); go('home'); }
     },
     'verify-start': el => { verifyMsg = ''; providerSheet(el.dataset.id); },
     'verify-continue': () => go(S.onboarded ? 'home' : nextStep() || 'about'),
@@ -1416,6 +1439,10 @@
     if (t.id === 'city-q') document.getElementById('city-list').innerHTML = cityList(t.value);
     if (t.id === 'moms-q') { S.filters.q = t.value; save(); refreshMoms(); }
     if (t.dataset.req && t.getAttribute('aria-invalid') === 'true') showErr(t, false);
+    if (t.classList.contains('kid-m') || t.classList.contains('kid-y')) {
+      draftKids[+t.dataset.i][t.classList.contains('kid-m') ? 'm' : 'y'] = t.value;
+      document.getElementById('kids-err').hidden = true; t.setAttribute('aria-invalid', 'false');
+    }
     if (t.id === 'consent-ok' && t.checked) { document.getElementById('consent-err').hidden = true; t.setAttribute('aria-invalid', 'false'); }
     if (t.id === 'area' && !S.onboarded) { S.area = t.value; save(); }
     if (t.id === 'name') { S.name = t.value; save(); }
