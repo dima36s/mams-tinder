@@ -652,6 +652,7 @@
     const ask = S.meetAsk && momById(S.meetAsk), all = visibleMoms().filter(m => !m.near).length;
     return `<div class="scr moms">
       <div class="head"><div><h1>Мамы рядом</h1><p>${esc(S.area)}, ${esc(cityName())}</p></div>${statusBtn()}</div>
+      <p class="hint rec-note">Порядок мам подбирается по <a href="#doc-rectech">правилам рекомендательных технологий</a>. Фильтры и поиск работают и без подбора.</p>
       ${tip('moms', 'Как работает поиск', 'Здесь мамы вашего района. Сначала те, кто гуляет сейчас, и с детьми вашего возраста. Чтобы написать маме, предложите знакомство: чат откроется, когда она примет запрос.')}
       ${ask ? `<div class="panel lamp"><h3>Как прошла прогулка с ${esc(ask.ins)}?</h3><p>Подтвердите встречу. Так мамы видят, что с вами уже гуляли, а мы понимаем, что приложение работает.</p>
         <div class="row-btns"><button class="btn sm" data-act="met" data-v="yes">Подтвердить встречу</button><button class="btn sm ghost" data-act="met" data-v="no">Пропустить</button></div></div>` : ''}
@@ -795,12 +796,21 @@
     </div>`;
   };
 
-  const SET = [['set-place', 'Город и район'], ['set-about', 'О себе'], ['set-privacy', 'Статус'], ['set-notify', 'Уведомления'], ['set-safety', 'Безопасность'], ['set-help', 'Помощь'], ['set-proto', 'Прототип']];
+  const SET = [['set-account', 'Аккаунт'], ['set-place', 'Город и район'], ['set-about', 'О себе'], ['set-privacy', 'Статус'], ['set-notify', 'Уведомления'], ['set-safety', 'Безопасность'], ['set-help', 'Помощь'], ['set-proto', 'Прототип']];
   V.profile = () => `<div class="scr settings"><div class="settings-grid">
     <nav class="set-nav" aria-label="Разделы профиля">${SET.map(([id, l]) => `<button data-act="jump" data-to="${id}">${l}</button>`).join('')}</nav>
     <div>
     <div class="me">${myAva('lg')}<div><h1>${esc(S.name)} ${okBadge}</h1><p>Малыш: ${esc(kidsText())}</p></div></div>
     <div class="note">${I.shield}<div class="grow">Профиль подтверждён ${verifierName(S.verifyBy)}. Значок проверки видят другие мамы.</div></div>
+    <h2 class="sec" id="set-account">Аккаунт</h2>
+    <div class="group">
+      <div class="row"><span class="grow"><h3>Номер телефона</h3><p>${S.phone ? `+7 ••• •••-••-${S.phone.slice(-2)}` : 'Не указан: вы входите через Госуслуги'}</p></span></div>
+      <div class="row"><span class="grow"><h3>Подтверждён ${verifierName(S.verifyBy)}</h3><p>${S.verifiedAt ? new Date(S.verifiedAt + 'T12:00:00').toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }) : ''}</p></span></div>
+      <a class="row link" href="#child"><span class="grow"><h3>Ребёнок</h3><p>Малыш: ${esc(kidsText())}. Изменить месяц и год рождения</p></span>${chev}</a>
+      <button class="row link" data-act="logout"><span class="grow"><h3>Выйти</h3><p>Данные останутся. Войти снова — по номеру${S.phone ? '' : ' или через Госуслуги'}</p></span>${chev}</button>
+    </div>
+    <h2 class="sec" id="set-docs">Документы</h2>
+    <div class="group">${D.docs.map(d => `<a class="row link" href="#doc-${d.id}"><span class="grow"><h3>${d.title}</h3></span>${chev}</a>`).join('')}</div>
     <h2 class="sec" id="set-place">Город и район</h2>
     <div class="group">
       <a class="row link" href="#city"><span class="grow"><h3>Город</h3><p>${esc(cityName())}</p></span>${chev}</a>
@@ -825,8 +835,8 @@
     <div class="group"><button class="row link" data-act="intro-again" aria-haspopup="dialog"><span class="grow"><h3>Как пользоваться приложением</h3><p>Три коротких подсказки и подсказки в разделах заново</p></span>${chev}</button></div>
     <h2 class="sec" id="set-proto">Прототип</h2>
     <div class="group"><button class="row link" data-act="screens" aria-haspopup="dialog"><span class="grow"><h3>Экраны прототипа</h3><p>Все экраны, включая первый вход</p></span>${chev}</button></div>
-    <div class="danger-zone"><h2>Сброс прототипа</h2><p>Удаляет профиль, прогулки, отметки чек-листа и переписку в этом браузере.</p>
-      <button class="btn sm danger-ghost" data-act="reset" aria-haspopup="dialog">Сбросить данные прототипа</button></div>
+    <div class="danger-zone"><h2>Удаление аккаунта</h2><p>Удаляет профиль, номер телефона, отметку о подтверждении, данные о ребёнке, прогулки и переписку.</p>
+      <button class="btn sm danger-ghost" data-act="delete-account" aria-haspopup="dialog">Удалить аккаунт</button></div>
     </div></div>
   </div>`;
 
@@ -863,7 +873,8 @@
   };
 
   // ---------- render & routing ----------
-  const SCREENS = [['welcome', 'Приветствие'], ['city', 'Выбор города'], ['area', 'Район и видимость'], ['child', 'Возраст ребёнка'], ['about', 'О себе'], ['verify', 'Подтверждение профиля'],
+  const SCREENS = [['welcome', 'Приветствие'], ['login', 'Вход по телефону'], ['code', 'Код из SMS'], ['consent', 'Согласие на обработку данных'], ['verify', 'Подтверждение профиля'],
+    ['city', 'Выбор города'], ['area', 'Район и видимость'], ['child', 'Когда родился малыш'], ['about', 'О себе'], ['doc-policy', 'Документы'],
     ['intro', 'Подсказки при первом входе'], ['home', 'Главная'], ['moms', 'Мамы рядом: поиск и фильтры'], ['mom-anya', 'Профиль мамы'], ['mom-marina', 'Входящий запрос на знакомство'],
     ['walks', 'Прогулки'], ['new-walk', 'Новая прогулка'], ['chats', 'Чаты и запросы'], ['chat-anya', 'Чат с мамой'], ['checklist', 'Первые 30 дней'], ['profile', 'Мой профиль']];
   // Регистрация идёт по шагам: вход → согласие → подтверждение → анкета. Ссылка дальше текущего шага ведёт на него.
@@ -1072,13 +1083,23 @@
     'close-sheet': () => closeSheet(),
     'screens': () => openSheet(`<h2 id="sheet-title">Экраны прототипа</h2><p>Мамы, прогулки и сообщения вымышлены. Прототип ничего не отправляет и хранит данные только в этом браузере.</p>
       <h2 class="sec" style="margin-top:16px">Первый вход</h2>
-      <div class="group">${SCREENS.slice(0, 6).map(([h, l]) => `<a class="row link" href="#${h}"><span class="grow"><h3>${l}</h3></span>${chev}</a>`).join('')}</div>
+      <div class="group">${SCREENS.slice(0, 10).map(([h, l]) => `<a class="row link" href="#${h}"><span class="grow"><h3>${l}</h3></span>${chev}</a>`).join('')}</div>
       <h2 class="sec">Приложение</h2>
-      <div class="group">${SCREENS.slice(6).map(([h, l]) => `<a class="row link" href="#${h}"><span class="grow"><h3>${l}</h3></span>${chev}</a>`).join('')}</div>
+      <div class="group">${SCREENS.slice(10).map(([h, l]) => `<a class="row link" href="#${h}"><span class="grow"><h3>${l}</h3></span>${chev}</a>`).join('')}</div>
       <div class="btns"><button class="btn danger-ghost" data-act="reset">Сбросить данные прототипа</button><button class="btn ghost" data-act="close-sheet">Закрыть список</button></div>`),
     'jump': el => (el.closest('details')?.removeAttribute('open'), document.getElementById(el.dataset.to))?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }),
     'reset': () => openSheet(`<h2 id="sheet-title">Сбросить данные прототипа?</h2><p>Удалятся ваш профиль, прогулки, отметки чек-листа и переписка в этом браузере. Вернуть их не получится.</p>
       <div class="btns">${cancelBtn}<button class="btn danger" data-act="reset-confirm">Сбросить данные</button></div>`, '#sheet-cancel', 'dialog'),
+    'logout': () => { Object.assign(S, { signedIn: false, pending: {} }); save(); go('welcome'); toast('Вы вышли из аккаунта'); },
+    'delete-account': () => openSheet(`<h2 id="sheet-title">Удалить аккаунт и все данные?</h2><p>Удалятся профиль, номер телефона, отметка о подтверждении, данные о ребёнке, прогулки и переписка. Мамы из ваших чатов больше не увидят ваш профиль.</p>
+      <p>Копии на сервере удалим не позже чем через 30 дней, как требует закон. Отменить удаление нельзя.</p>
+      <div class="btns">${cancelBtn}<button class="btn danger" data-act="delete-confirm">Удалить аккаунт</button></div>`, '#sheet-cancel', 'dialog'),
+    'delete-confirm': () => {
+      timers.forEach(clearTimeout); timers.length = 0;
+      try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
+      S = fresh(); draft = {}; closeSheet(true); toastRoot.innerHTML = '';
+      go('welcome'); toast('Аккаунт удалён');
+    },
     'reset-confirm': () => {
       timers.forEach(clearTimeout); timers.length = 0;
       S = fresh(); save(); draft = {}; closeSheet(true); toastRoot.innerHTML = '';
