@@ -69,6 +69,8 @@
   // ---------- state ----------
   const fresh = () => ({
     onboarded: false, city: null, area: '', kids: [], name: '', interests: [], times: [], verified: false,
+    // Регистрация: вход, согласие и подтверждение до анкеты. Ребёнок — месяц и год рождения, другим мамам виден только диапазон.
+    phone: '', signedIn: false, consentAt: '', verifiedAt: '', children: [], pending: {},
     walking: null, answered: false, joined: [], going: ['w2'], myWalks: [], done: {},
     chats: clone(D.chats), unread: { anya: 1 }, blocked: [], safetySeen: {}, msgDraft: {}, walkDraft: null,
     // P0 из опроса: статус видимости (видны без адреса — 8 из 16, только на прогулке — 4, скрыто — для остальных),
@@ -77,6 +79,13 @@
     filters: { wide: false, ages: [], interests: [], zones: [], times: [], q: '' }, momsView: 'list', tips: {}, introSeen: false,
     settings: { invites: true, walkers: false }, meetAsk: null, walkTab: 'soon', todoTab: 'all', lastZone: 'park'
   });
+  // Ребёнок хранится как месяц и год рождения; диапазон для подбора считается на сегодня.
+  const today = () => { const d = now(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const ageMonths = c => { const d = now(); return (d.getFullYear() - c.y) * 12 + (d.getMonth() + 1 - c.m); };
+  const rangeOf = n => n < 3 ? D.ages[0] : n < 6 ? D.ages[1] : n < 12 ? D.ages[2] : n < 24 ? D.ages[3] : D.ages[4];
+  const kidAgeText = c => { const n = ageMonths(c), y = Math.floor(n / 12), m = n % 12; return y ? `${y} ${plural(y, ['год', 'года', 'лет'])}${m ? ` ${m} мес` : ''}` : `${n} мес`; };
+  const syncKids = () => { if (S.children.length) S.kids = [...new Set(S.children.map(c => rangeOf(ageMonths(c))))]; };
+  const verifierName = id => (D.verifiers.find(v => v.id === id) || D.verifiers[0]).via;
   let S = fresh();
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -88,9 +97,15 @@
       S.filters = Object.assign(fresh().filters, saved.filters || {});
       if (!saved.contacts) S.contacts = Object.keys(S.chats).filter(k => !k.startsWith('g-'));
       if (saved.onboarded && !('introSeen' in saved)) S.introSeen = true;
+      // Saves from before sign-up existed: a finished profile counts as signed in and verified through Госуслуги.
+      // Video selfie is gone (it would be biometrics on our side), so those profiles move to Госуслуги too.
+      if (saved.onboarded && !('signedIn' in saved)) Object.assign(S, { signedIn: true, verified: true, consentAt: today(), verifiedAt: today() });
+      if (S.verifyBy === 'video' || (S.verified && !S.verifyBy)) S.verifyBy = 'gos';
+      if (!Array.isArray(saved.children)) S.children = [];
     }
   } catch (e) { /* storage blocked: start fresh */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
+  syncKids(); save();
   let current = 'welcome';
   let draft = {};
   let aboutSnap = null;
@@ -138,9 +153,11 @@
 
   const demoFill = () => {
     if (S.onboarded) return;
-    Object.assign(S, { onboarded: true, verified: true, verifyBy: 'gos', introSeen: true, city: D.cities.find(c => c.name === 'Екатеринбург'), area: 'Академический',
-      kids: ['6–12 мес'], name: 'Ирина', interests: ['Долгие прогулки', 'Кофе с собой'], times: ['Днём'] });
-    save();
+    const born = now(); born.setDate(1); born.setMonth(born.getMonth() - 8);
+    Object.assign(S, { onboarded: true, signedIn: true, consentAt: today(), verified: true, verifyBy: 'gos', verifiedAt: today(), introSeen: true,
+      city: D.cities.find(c => c.name === 'Екатеринбург'), area: 'Академический', children: [{ m: born.getMonth() + 1, y: born.getFullYear() }],
+      name: 'Ирина', interests: ['Долгие прогулки', 'Кофе с собой'], times: ['Днём'] });
+    syncKids(); save();
     toast('Заполнили демо-профиль, чтобы показать экран');
   };
 
@@ -492,6 +509,7 @@
       <a class="btn find" href="#moms">${I.near}Найти маму для прогулки</a>
       <p class="hint find-hint">Покажем мам вашего района, сначала с детьми похожего возраста. Точный адрес не видит никто.</p>
       ${ask ? `<div class="group" style="margin-top:24px">${row('moms', I.check, `Как прошла прогулка с ${esc(ask.ins)}?`, 'Отметьте встречу на экране «Мамы рядом»')}</div>` : ''}
+      ${S.children.length ? '' : `<div class="group" style="margin-top:24px">${row('child', I.list, 'Когда родился малыш?', 'Укажите месяц и год — так подбор мам будет точнее')}</div>`}
       <h2 class="sec">Разделы</h2>
       <div class="group">
         <button class="row link ${st === 'now' ? 'live-row' : ''}" data-act="status" aria-haspopup="dialog"><span class="row-ico" aria-hidden="true">${I.eye}</span><span class="grow"><h3>Ваш статус: ${VIS[st][0]}</h3><p>${st === 'now' ? `${esc(zoneById(S.walking.zone).name)}, ещё ${walkLeft()} мин. Нажмите, чтобы закончить или сменить статус.` : VIS[st][1]}</p></span>${chev}</button>
