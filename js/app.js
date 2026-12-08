@@ -443,7 +443,29 @@
     <button class="back" data-act="code-resend" id="resend" disabled>Отправить код ещё раз через <span id="resend-s">60</span> с</button>
     ${barAct('code-edit', 'Изменить номер', '<button class="btn" data-act="code-check">Продолжить</button>')}`);
 
-  V.consent = () => auth('', '<div class="head"><div><h1>Согласие на обработку данных</h1></div></div>');
+  // Согласие — отдельный документ (152-ФЗ ст. 9, с 1 сентября 2025): свой экран, флажок не отмечен заранее.
+  V.consent = () => auth('Без согласия мы не можем хранить ваш профиль. Отозвать его можно в любой момент — удалить аккаунт в профиле.', `
+    <div class="head"><div><h1>Согласие на обработку данных</h1><p>Что мы храним и зачем — коротко.</p></div></div>
+    <ul class="facts">
+      <li>Храним номер телефона, имя, месяц и год рождения ребёнка, город, район и отметку о подтверждении профиля.</li>
+      <li>Пол и дату рождения из Госуслуг или банка проверяем один раз — что вам 18 лет и больше — и не сохраняем.</li>
+      <li>Данные нужны, чтобы подбирать мам для прогулок и защищать от фейков. Хранятся в России.</li>
+      <li>Если удалите аккаунт, данные удалим не позже чем через 30 дней.</li>
+    </ul>
+    <p><a href="#doc-consent">Полный текст согласия</a></p>
+    <div class="field"><label class="check"><input type="checkbox" id="consent-ok" aria-describedby="consent-err"><span>Даю согласие на обработку моих персональных данных</span></label>
+      <p class="err" id="consent-err" hidden>Отметьте согласие, чтобы продолжить</p></div>
+    <p class="hint">Другие документы: <a href="#doc-policy">политика обработки данных</a>, <a href="#doc-rules">правила сервиса</a>, <a href="#doc-rectech">правила подбора мам</a>.</p>
+    ${barAct('consent-cancel', 'Отменить вход', '<button class="btn" data-act="consent-next">Согласиться и продолжить</button>')}`);
+
+  // Документы — Detail: назад туда, откуда открыли.
+  let docFrom = '';
+  V.doc = id => {
+    const d = D.docs.find(x => x.id === id) || D.docs[0];
+    return `<div class="scr detail doc"><div class="top"><button class="back" data-act="doc-back">${I.back}Назад</button></div>
+      <h1>${d.title}</h1><p class="hint">${d.note}</p>
+      ${d.sections.map(([h, t]) => `<h2 class="sec">${h}</h2><p>${t}</p>`).join('')}</div>`;
+  };
 
   V.welcome = () => mqWide.matches ? landing() : `<div class="welcome">
     <div class="art">${welcomeArt()}</div>
@@ -862,8 +884,9 @@
     // A link can put anything after #. Only real screens open: #constructor or #__proto__ would otherwise reach Object's own methods and blank the page or print the link text.
     if (!Object.hasOwn(V, name.split('-')[0])) { name = S.onboarded ? 'home' : 'welcome'; history.replaceState(null, '', '#' + name); }
     const base = name.split('-')[0], ref = name.slice(base.length + 1);
-    const to = gate(base);
+    const to = base === 'doc' && !D.docs.some(d => d.id === ref) ? (S.onboarded ? 'home' : 'welcome') : gate(base);
     if (to) { history.replaceState(null, '', '#' + to); route(); return; }
+    if (base === 'doc' && !current.startsWith('doc-')) docFrom = current;
     if ((base === 'chat' && !openChat(ref)) || (base === 'mom' && !openMom(ref))) {
       const m = momById(ref), blocked = m && S.blocked.includes(ref);
       // A mom's chat opens only after she accepted: a link to it goes to her profile instead.
@@ -1024,6 +1047,14 @@
     },
     'code-resend': () => { toast('Отправили новый код. В прототипе это снова 1234'); startResend(); document.getElementById('sms')?.focus(); },
     'code-edit': () => go('login'),
+    'consent-next': () => {
+      const box = document.getElementById('consent-ok');
+      if (!box.checked) { document.getElementById('consent-err').hidden = false; box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
+      S.consentAt = today(); save();
+      go(nextStep() || 'about');
+    },
+    'consent-cancel': () => { Object.assign(S, { signedIn: false, pending: {} }); if (!S.onboarded) S.phone = ''; save(); go('welcome'); },
+    'doc-back': () => go(docFrom && docFrom !== 'welcome' ? docFrom : S.onboarded ? 'profile' : 'welcome'),
     'pick-city': el => {
       S.city = D.cities.find(c => c.name === el.dataset.name); save();
       go('area');
@@ -1355,6 +1386,7 @@
     if (t.id === 'city-q') document.getElementById('city-list').innerHTML = cityList(t.value);
     if (t.id === 'moms-q') { S.filters.q = t.value; save(); refreshMoms(); }
     if (t.dataset.req && t.getAttribute('aria-invalid') === 'true') showErr(t, false);
+    if (t.id === 'consent-ok' && t.checked) { document.getElementById('consent-err').hidden = true; t.setAttribute('aria-invalid', 'false'); }
     if (t.id === 'area' && !S.onboarded) { S.area = t.value; save(); }
     if (t.id === 'name') { S.name = t.value; save(); }
     if (t.dataset.chat) { S.msgDraft[t.dataset.chat] = t.value; save(); }

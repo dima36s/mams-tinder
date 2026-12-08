@@ -593,3 +593,9 @@ textarea.input { min-height: 88px; resize: vertical; }
 .or { display: flex; align-items: center; gap: 12px; margin: 20px 0 12px; color: var(--muted); font-size: 14px; }
 .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .btn.wide { width: 100%; }
+.check { display: flex; align-items: flex-start; gap: 12px; min-height: var(--tap); padding: 10px 0; cursor: pointer; }
+.check input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--pine); }
+.check input[aria-invalid=true] { outline: 2px solid var(--rowan); outline-offset: 2px; }
+.facts { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 8px; }
+.doc h1 { margin: 8px 0 4px; }
+.doc p { max-width: 68ch; }
