@@ -1109,6 +1109,8 @@
     'login-send': () => {
       const input = document.getElementById('phone'), d = normPhone(input.value);
       if (!validPhone(d)) return fieldErr(input, PHONE_ERR);
+      // One account per browser in the prototype: it opens only the way it was made (in the product the server matches the phone or the Госуслуги account).
+      if (S.onboarded && !S.phone) return fieldErr(input, 'Этот аккаунт создан через Госуслуги. Войдите через Госуслуги.');
       if (S.phone && S.phone !== d) return fieldErr(input, `В этом браузере уже есть аккаунт с номером, который заканчивается на ${S.phone.slice(-2)}. Войдите с ним или удалите аккаунт в профиле.`);
       S.pending = { phone: d }; save(); go('code');
     },
@@ -1194,6 +1196,7 @@
     },
     'refused-exit': () => { refusedWhy = ''; go('welcome'); },
     'login-gos': () => {
+      if (S.onboarded && !S.signedIn && S.verifyBy !== 'gos') return toast('Этот аккаунт входит по номеру телефона. Введите номер, чтобы получить код.');
       S.pending = { provider: 'gos' }; save();
       if (S.consentAt) providerSheet('gos'); else go('consent');
     },
