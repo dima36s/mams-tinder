@@ -184,7 +184,7 @@
       <a class="brand" href="#welcome"><span class="brand-mark" aria-hidden="true"></span>Мама рядом</a>
       <ol class="wiz-steps">${list}</ol>
       <div class="wiz-why"><h2>Зачем этот шаг</h2><p>${WIZ[n - 1][2]}</p></div>
-      <p class="wiz-foot">${I.shield}<span>Без адреса и фото детей. Каждую маму проверяет модератор.</span></p>
+      <p class="wiz-foot">${I.shield}<span>Без адреса и фото детей. Каждую маму проверяют Госуслуги или банк.</span></p>
     </aside><div class="wiz-main"><div class="scr wizard has-bar ${cls}">${inner}</div></div></div>`;
   };
   const barAct = (act, label, primary) => `<div class="bar"><button class="btn ghost" data-act="${act}">${label}</button>${primary}</div>`;
@@ -453,7 +453,7 @@
       <li>Данные нужны, чтобы подбирать мам для прогулок и защищать от фейков. Хранятся в России.</li>
       <li>Если удалите аккаунт, данные удалим не позже чем через 30 дней.</li>
     </ul>
-    <p><a href="#doc-consent">Полный текст согласия</a></p>
+    <p class="more"><a href="#doc-consent">Полный текст согласия</a></p>
     <div class="field"><label class="check"><input type="checkbox" id="consent-ok" aria-describedby="consent-err"><span>Даю согласие на обработку моих персональных данных</span></label>
       <p class="err" id="consent-err" hidden>Отметьте согласие, чтобы продолжить</p></div>
     <p class="hint">Другие документы: <a href="#doc-policy">политика обработки данных</a>, <a href="#doc-rules">правила сервиса</a>, <a href="#doc-rectech">правила подбора мам</a>.</p>
@@ -509,10 +509,10 @@
   let draftKids = null;
   const kidRow = (c, i, n) => {
     const y0 = now().getFullYear(), years = [y0, y0 - 1, y0 - 2, y0 - 3];
-    return `<fieldset class="kid-row"><legend>${n > 1 ? `Ребёнок ${i + 1}` : 'Дата рождения'}</legend>
+    return `<fieldset class="kid-row" aria-labelledby="kid-l-${i}"><div class="kid-head"><span id="kid-l-${i}">${n > 1 ? `Ребёнок ${i + 1}` : 'Дата рождения'}</span>${n > 1 ? `<button class="back" data-act="child-remove" data-i="${i}" aria-label="Убрать ребёнка ${i + 1}">Убрать</button>` : ''}</div>
       <div class="kid-sel"><label for="kid-m-${i}">Месяц</label><select id="kid-m-${i}" class="input kid-m" data-i="${i}" aria-describedby="kids-err"><option value="">Выберите</option>${MONTHS.map((m, k) => `<option value="${k + 1}" ${+c.m === k + 1 ? 'selected' : ''}>${m.charAt(0).toUpperCase() + m.slice(1)}</option>`).join('')}</select></div>
       <div class="kid-sel"><label for="kid-y-${i}">Год</label><select id="kid-y-${i}" class="input kid-y" data-i="${i}" aria-describedby="kids-err"><option value="">Выберите</option>${years.map(y => `<option value="${y}" ${+c.y === y ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
-      ${n > 1 ? `<button class="back" data-act="child-remove" data-i="${i}" aria-label="Убрать ребёнка ${i + 1}">Убрать</button>` : ''}</fieldset>`;
+</fieldset>`;
   };
   V.child = () => {
     if (!draftKids) draftKids = S.children.length ? clone(S.children) : [{ m: '', y: '' }];
@@ -652,7 +652,7 @@
     const ask = S.meetAsk && momById(S.meetAsk), all = visibleMoms().filter(m => !m.near).length;
     return `<div class="scr moms">
       <div class="head"><div><h1>Мамы рядом</h1><p>${esc(S.area)}, ${esc(cityName())}</p></div>${statusBtn()}</div>
-      <p class="hint rec-note">Порядок мам подбирается по <a href="#doc-rectech">правилам рекомендательных технологий</a>. Фильтры и поиск работают и без подбора.</p>
+      <a class="rec-note" href="#doc-rectech"><span class="grow">Порядок мам подбирается по правилам рекомендательных технологий</span>${chev}</a>
       ${tip('moms', 'Как работает поиск', 'Здесь мамы вашего района. Сначала те, кто гуляет сейчас, и с детьми вашего возраста. Чтобы написать маме, предложите знакомство: чат откроется, когда она примет запрос.')}
       ${ask ? `<div class="panel lamp"><h3>Как прошла прогулка с ${esc(ask.ins)}?</h3><p>Подтвердите встречу. Так мамы видят, что с вами уже гуляли, а мы понимаем, что приложение работает.</p>
         <div class="row-btns"><button class="btn sm" data-act="met" data-v="yes">Подтвердить встречу</button><button class="btn sm ghost" data-act="met" data-v="no">Пропустить</button></div></div>` : ''}
@@ -796,7 +796,7 @@
     </div>`;
   };
 
-  const SET = [['set-account', 'Аккаунт'], ['set-place', 'Город и район'], ['set-about', 'О себе'], ['set-privacy', 'Статус'], ['set-notify', 'Уведомления'], ['set-safety', 'Безопасность'], ['set-help', 'Помощь'], ['set-proto', 'Прототип']];
+  const SET = [['set-account', 'Аккаунт'], ['set-docs', 'Документы'], ['set-place', 'Город и район'], ['set-about', 'О себе'], ['set-privacy', 'Статус'], ['set-notify', 'Уведомления'], ['set-safety', 'Безопасность'], ['set-help', 'Помощь'], ['set-proto', 'Прототип']];
   V.profile = () => `<div class="scr settings"><div class="settings-grid">
     <nav class="set-nav" aria-label="Разделы профиля">${SET.map(([id, l]) => `<button data-act="jump" data-to="${id}">${l}</button>`).join('')}</nav>
     <div>
