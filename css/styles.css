@@ -200,13 +200,6 @@ textarea.input { min-height: 88px; resize: vertical; }
 .panel.lamp { background: var(--lamp-soft); border-color: var(--lamp-edge); }
 
 /* Home: district, map, live walk. The button sits under the map, never on top of it. */
-.where { display: grid; margin: 0 0 4px; }
-.where > * { grid-area: 1 / 1; }
-.where button { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; min-height: var(--tap); font-size: var(--fs-2nd); color: var(--muted); text-align: left; }
-.where button b { color: var(--ink); font-weight: 600; }
-.where button .edit { color: var(--pine); font-weight: 600; }
-.where input { min-height: var(--tap); height: var(--tap); padding: 0 12px; }
-.where [data-off] { visibility: hidden; }
 .map { position: relative; margin: 0 -16px; background: var(--ground); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .map svg { display: block; width: 100%; height: auto; }
 .map svg text { paint-order: stroke; stroke: var(--ground); stroke-width: 4px; font: 600 12px var(--text); fill: var(--ink); }
@@ -235,6 +228,20 @@ textarea.input { min-height: 88px; resize: vertical; }
 .vis .mark { flex: none; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--edge); background: var(--scr); }
 .vis.on .mark { border: 7px solid var(--pine); }
 .vis.on h3 { font-weight: 600; }
+/* District choice: native radios (one tab stop, arrow keys) drawn like the visibility marks. */
+fieldset.field { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
+fieldset.field > legend { padding: 0; }
+.pick { position: relative; cursor: pointer; }
+.pick[hidden] { display: none; }
+/* The radio covers the whole row, so the row is the tap target. */
+.pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pick input:checked + .mark { border: 7px solid var(--pine); }
+.pick input:checked ~ .grow h3 { font-weight: 600; }
+.pick:has(input:focus-visible) { outline: 3px solid var(--pine); outline-offset: 4px; border-radius: 8px; }
+.pick.last-shown { border-bottom: 0; }
+#district-list[hidden] { display: none; }
+.empty-inline { display: grid; gap: 8px; justify-items: start; margin-top: 12px; }
+.empty-inline[hidden] { display: none; }
 .status-btn { flex: 0 1 auto; }
 .status-btn.live { background: var(--lamp-soft); border-color: var(--lamp-edge); color: var(--ink); }
 .sdot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--pine); }

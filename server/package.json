@@ -1,0 +1,11 @@
+{
+  "name": "mama-ryadom-server",
+  "private": true,
+  "type": "module",
+  "description": "Сервер «Мама рядом»: Bun + PostgreSQL, без сторонних зависимостей.",
+  "scripts": {
+    "start": "bun src/main.ts",
+    "test": "bun test",
+    "osm": "bun scripts/osm-districts.ts"
+  }
+}
