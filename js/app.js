@@ -26,7 +26,9 @@
   const now = () => new Date();
   const hhmm = d => d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
   const momById = id => D.moms.find(m => m.id === id);
-  const zoneById = id => D.zones.find(z => z.id === id) || D.zones[0];
+  // Places of the district: the set zones plus places moms added (yours are in S.places). Reported ones are hidden for you.
+  const allZones = () => D.zones.concat(S.places).filter(z => !S.hiddenPlaces.includes(z.id));
+  const zoneById = id => allZones().find(z => z.id === id) || D.zones.concat(S.places).find(z => z.id === id) || D.zones[0];
   const ico = p => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
   const I = {
     near: ico('<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
@@ -77,7 +79,8 @@
     // уведомления выборочно (7 из 16 уходят от лишних), чат только после взаимного подтверждения.
     visibility: 'plan', verifyBy: '', contacts: ['anya'], requestsIn: clone(D.requestsIn), requestsOut: {},
     filters: { wide: false, ages: [], interests: [], zones: [], times: [], q: '' }, momsView: 'list', tips: {}, introSeen: false,
-    settings: { invites: true, walkers: false }, meetAsk: null, walkTab: 'soon', todoTab: 'all', lastZone: 'park'
+    settings: { invites: true, walkers: false }, meetAsk: null, walkTab: 'soon', todoTab: 'all', lastZone: 'park',
+    places: [], hiddenPlaces: [], joinIntent: []
   });
   // Ребёнок хранится как месяц и год рождения; диапазон для подбора считается на сегодня.
   const today = () => { const d = now(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -87,6 +90,8 @@
   const syncKids = () => { if (S.children.length) S.kids = [...new Set(S.children.map(c => rangeOf(ageMonths(c))))]; };
   const kidsText = () => S.children.length ? S.children.map(kidAgeText).join(' и ') : S.kids.join(', ');
   const verifierName = id => (D.verifiers.find(v => v.id === id) || D.verifiers[0]).via;
+  // Where the name came from, «из …»: the name is set by verification only, so the badge next to it stays honest.
+  const nameSrc = id => ({ gos: 'Госуслуг', sber: 'Сбер ID', tid: 'Т-ID', vtb: 'ВТБ ID' })[id] || 'сервиса подтверждения';
   // Район — только из списка города. district: id района, '' — весь город, null — ещё не выбран.
   const WHOLE = 'Весь город';
   const cityRec = c => c ? D.cities.find(x => (c.id && x.id === c.id) || x.name === c.name) : null;
@@ -260,13 +265,16 @@
     </svg>`;
   };
 
-  const mapSvg = () => {
-    let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-    const counts = {};
-    // The scheme is another view of the same list, so the same search and filters apply.
-    const shown = new Set(momsFiltered().map(m => m.id));
+  // The scheme is another view of the same list, so the same search and filters apply.
+  const zoneCounts = () => {
+    const counts = {}, shown = new Set(momsFiltered().map(m => m.id));
     D.walkingNow.filter(w => shown.has(w.mom)).forEach(w => { const z = momById(w.mom).zone; counts[z] = (counts[z] || 0) + 1; });
     if (S.walking) counts[S.walking.zone] = (counts[S.walking.zone] || 0) + 1;
+    return counts;
+  };
+  const mapSvg = pick => {
+    let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    const counts = pick ? {} : zoneCounts();
     let trees = '';
     for (let i = 0; i < 26; i++) {
       const x = 200 + rnd() * 145, y = 168 + rnd() * 112;
@@ -274,17 +282,21 @@
       trees += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(5 + rnd() * 5).toFixed(1)}" fill="var(--tree)" opacity="${(0.65 + rnd() * 0.35).toFixed(2)}"/>`;
     }
     const house = (x, y, w, h) => `<rect x="${x}" y="${y + 4}" width="${w}" height="${h}" rx="3" fill="var(--house)"/><rect x="${x}" y="${y}" width="${w}" height="${h - 4}" rx="3" fill="var(--house-top)" stroke="var(--house)"/>`;
-    const zones = D.zones.map(z => {
+    const zones = allZones().map(z => {
       const n = counts[z.id] || 0;
+      // A place a mom added is an area, never a point.
+      const area = z.by ? `<circle cx="${z.x}" cy="${z.y}" r="24" fill="var(--lamp)" opacity=".16" stroke="var(--lamp-edge)" stroke-dasharray="3 4"/>` : '';
+      const half = Math.min(z.name.length * 3.6 + 6, 150), lx = Math.min(Math.max(z.x, half), 360 - half), ly = z.y > 250 ? z.y - 20 : z.y + 30;
       const mine = S.walking && S.walking.zone === z.id;
       const glow = n ? `<circle cx="${z.x}" cy="${z.y}" r="34" fill="var(--lamp)" opacity=".45" filter="url(#soft)"/>` : '';
       const ring = mine ? `<circle cx="${z.x}" cy="${z.y}" r="21" fill="none" stroke="var(--pine)" stroke-width="2.5" stroke-dasharray="4 4"/>` : '';
       const dot = n ? `<circle cx="${z.x}" cy="${z.y}" r="13" fill="var(--lamp)" stroke="var(--lamp-edge)"/><text class="count" x="${z.x}" y="${z.y + 4}" text-anchor="middle">${n}</text>`
         : `<circle cx="${z.x}" cy="${z.y}" r="5" fill="var(--muted)" opacity=".5"/>`;
-      return `<g>${glow}${ring}${dot}<text x="${z.x}" y="${z.y + 30}" text-anchor="middle">${esc(z.name)}</text></g>`;
+      return `<g>${area}${glow}${ring}${dot}<text x="${lx}" y="${ly}" text-anchor="middle">${esc(z.name)}</text></g>`;
     }).join('');
+    const pin = pick && placeDraft && placeDraft.x != null ? `<circle id="place-pin" cx="${placeDraft.x}" cy="${placeDraft.y}" r="22" fill="var(--lamp)" opacity=".6" stroke="var(--pine)" stroke-width="2" stroke-dasharray="4 4"/>` : '';
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
-    return `<svg viewBox="0 0 360 290" role="img" aria-label="Схема района: сейчас гуляют ${total} ${plural(total, ['мама', 'мамы', 'мам'])}. Точное место не показывается, только зона.">
+    return `<svg viewBox="0 0 360 290" data-act="map-tap" role="img" aria-label="Схема района: сейчас гуляют ${total} ${plural(total, ['мама', 'мамы', 'мам'])}. Точное место не показывается, только зона.">
       <defs><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter></defs>
       <rect width="360" height="290" fill="var(--ground)"/>
       <path d="M176 0 C214 30 262 34 360 30 V0 Z" fill="var(--water)"/>
@@ -300,9 +312,23 @@
       <rect x="20" y="222" width="130" height="56" rx="10" fill="var(--park)" opacity=".7"/>
       <rect x="40" y="234" width="90" height="32" rx="16" fill="none" stroke="var(--road)" stroke-width="2"/>
       ${house(196, 52, 48, 36)}${house(258, 60, 40, 30)}${house(310, 54, 40, 40)}
-      ${zones}
+      ${zones}${pin}
     </svg>`;
   };
+
+  const zoneHits = () => {
+    const counts = zoneCounts();
+    return allZones().map(z => {
+      const n = counts[z.id] || 0;
+      const say = n ? `гуляют ${n} ${plural(n, ['мама', 'мамы', 'мам'])}` : 'сейчас никто не гуляет';
+      return `<button class="zone-hit" data-act="zone-open" data-id="${esc(z.id)}" style="left:${(z.x / 3.6).toFixed(2)}%;top:${((z.y + 12) / 2.9).toFixed(2)}%" aria-label="${esc(z.name)}: ${say}. Открыть место" aria-haspopup="dialog"></button>`;
+    }).join('');
+  };
+  const ownPlaces = () => S.places.filter(p => p.by === 'me');
+  const PLACES_MAX = 3, PLACE_LEN = 40;
+  const addPlaceBtn = back => ownPlaces().length < PLACES_MAX
+    ? `<button class="chip add" data-act="place-new" data-back="${back}" aria-haspopup="dialog">+ Своё место</button>`
+    : '<p class="hint">Вы добавили три своих места — это максимум. Удалить место можно в его карточке на схеме.</p>';
 
   const walkItem = w => {
     const mine = w.host === 'me', going = S.going.includes(w.id) || mine;
@@ -475,6 +501,13 @@
     <div class="or" aria-hidden="true"><span>или</span></div>
     <button class="btn ghost wide" data-act="login-gos">Войти через Госуслуги</button>
     ${bar('welcome', 'Назад', '<button class="btn" data-act="login-send">Получить код</button>')}`);
+  // Смена или добавление номера — Form (auth): один номер, SMS-код на него, назад в профиль.
+  V.phone = () => auth('Номер нужен только для входа: другие мамы его не видят.', `
+    <div class="head"><div><h1>${S.phone ? 'Новый номер телефона' : 'Добавить номер телефона'}</h1><p>${S.phone ? `Сейчас: +7 ••• •••-••-${S.phone.slice(-2)}. ` : 'Сейчас вы входите через Госуслуги. '}Пришлём SMS с кодом на новый номер.</p></div></div>
+    <div class="field"><label for="phone">Новый номер мобильного телефона <span class="req" aria-hidden="true">*</span></label>
+      <div class="phone"><span class="pre" aria-hidden="true">+7</span><input id="phone" class="input" type="tel" inputmode="tel" autocomplete="tel-national" enterkeyhint="send" data-enter="phone-send" placeholder="912 345-67-89" data-req="phone-err" aria-required="true" aria-describedby="phone-err"></div>
+      <p class="err" id="phone-err" hidden>${PHONE_ERR}</p></div>
+    ${bar('profile', 'Отменить', '<button class="btn" data-act="phone-send">Получить код</button>')}`);
   V.code = () => auth('Код подтверждает, что номер ваш. Другие мамы номер не видят.', `
     <div class="head"><div><h1>Введите код</h1><p>Отправили SMS на ${fmtPhone(S.pending.phone)}.</p></div></div>
     <div class="field"><label for="sms">Код из SMS <span class="req" aria-hidden="true">*</span></label>
@@ -617,9 +650,7 @@
   V.about = () => wizard(5, `
     ${S.onboarded ? '' : steps(5)}
     <div class="head"><div><h1>Расскажите о себе</h1><p>Это увидят только проверенные мамы.</p></div></div>
-    <div class="field"><label for="name">Как вас зовут <span class="req" aria-hidden="true">*</span></label>
-      <input id="name" class="input" data-req="name-err" value="${esc(S.name)}" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" aria-required="true" aria-describedby="name-err">
-      <p class="err" id="name-err" hidden>Напишите имя, чтобы мамам было как к вам обратиться.</p></div>
+    <div class="field"><span class="lbl">Имя</span><p class="name-line"><b>${esc(S.name)}</b> — из ${nameSrc(S.verifyBy)}. Имя берём из подтверждения, поэтому мамы ему доверяют${S.onboarded ? '. Изменить — пройти подтверждение заново в профиле' : ''}.</p></div>
     ${interestsField()}
     ${chipGroup('times', 'Когда обычно гуляете', ['Утром', 'Днём', 'Вечером'].map(a => [a, a]), v => S.times.includes(v), 'time', false)}
     ${S.onboarded ? barAct('about-cancel', 'Отменить', '<button class="btn" data-act="about-next">Сохранить изменения</button>') : bar('child', 'Назад', '<button class="btn" data-act="about-next">Перейти на главную</button>')}`);
@@ -628,6 +659,11 @@
   let verifyMsg = '', refusedWhy = '';
   V.verify = () => {
     const head = `${steps(1)}<div class="head"><div><h1>Подтвердите профиль</h1><p>Раздел «Поблизости», прогулки и чаты видят только подтверждённые мамы. Выберите сервис, где ваша личность уже подтверждена.</p></div></div>`;
+    if (S.reverify) return wizard(1, `<div class="head"><div><h1>Подтвердите профиль заново</h1><p>Имя возьмём из ответа сервиса. Остальное в профиле не изменится.</p></div></div>
+      ${verifyMsg ? `<div class="note" role="status">${I.shield}<div class="grow">${verifyMsg}</div></div>` : ''}
+      <div class="group verify-ways">${D.verifiers.map(v => `<div class="row"><span class="grow"><h3>${v.name}</h3>
+          <div class="row-btns" style="margin-top:12px"><button class="btn sm ${v.id === S.verifyBy ? '' : 'ghost'}" data-act="verify-start" data-id="${v.id}">Подтвердить ${v.via}</button></div></span></div>`).join('')}</div>
+      ${barAct('reverify-cancel', 'Отменить', '')}`);
     if (S.verified) return wizard(1, `${head}
       <div class="note">${I.check}<div class="grow">Профиль подтверждён ${verifierName(S.verifyBy)}.</div></div>
       <div class="bar"><button class="btn" data-act="verify-continue">Продолжить</button></div>`);
@@ -639,7 +675,7 @@
       ${barAct('consent-cancel', 'Отменить вход', '')}`);
   };
   V.refused = () => !refusedWhy ? V.welcome() : auth('Это правило защищает мам и детей на встречах.', `
-    <div class="head"><div><h1>Регистрация недоступна</h1><p>${refusedWhy === 'age' ? 'Зарегистрироваться в «Маме рядом» могут мамы с 18 лет.' : 'Зарегистрироваться в «Маме рядом» могут только мамы.'}</p></div></div>
+    <div class="head"><div><h1>Регистрация недоступна</h1><p>${refusedWhy === 'age' ? 'Зарегистрироваться в MommyFlow могут мамы с 18 лет.' : 'Зарегистрироваться в MommyFlow могут только мамы.'}</p></div></div>
     <p>Мы не сохранили ни номер телефона, ни данные из сервиса.</p>
     <p class="hint">Подробнее — в <a href="#doc-rules">правилах сервиса</a>.</p>
     ${barAct('refused-exit', 'Выйти', '')}`);
@@ -681,8 +717,10 @@
       if (S.pending.provider && S.onboarded && !S.signedIn && S.verifyBy !== 'gos') { S.pending = {}; save(); return say('Этот аккаунт входит по номеру телефона. Введите номер, чтобы получить код.'); }
       if (verdict !== 'ok') { refusedWhy = verdict; S = fresh(); save(); go('refused'); return; }
       Object.assign(S, { signedIn: true, pending: {}, verified: true, verifyBy: id, verifiedAt: today() });
-      if (!S.name) S.name = answer.name;
-      verifyMsg = ''; save(); toast(`Профиль подтверждён ${v.via}`);
+      const again = S.reverify;
+      if (!S.name || again) S.name = answer.name;
+      S.reverify = false; verifyMsg = ''; save(); toast(again ? `Профиль подтверждён ${v.via}. Имя: ${S.name}` : `Профиль подтверждён ${v.via}`);
+      if (again) { go('profile'); return; }
       go(S.onboarded ? 'home' : nextStep() || 'about');
     });
   };
@@ -719,9 +757,11 @@
   const momsResults = () => {
     const list = momsFiltered(), n = list.length;
     if (S.momsView === 'scheme') return `<div class="scheme">
-      <div class="map">${mapSvg()}</div>
+      <div class="map" id="zone-map">${mapSvg()}${zoneHits()}</div>
       <div class="live"><button class="${S.walking ? 'on' : ''}" data-act="${S.walking ? 'stop-walk' : 'start-walk'}"><span class="pulse"></span>${S.walking ? 'Закончить прогулку' : 'Гуляю сейчас'}</button></div>
-      <p class="live-note" aria-live="polite">${S.walking ? `Вы гуляете: ${esc(zoneById(S.walking.zone).name)}, ещё ${walkLeft()} мин. Мамы района видят только эту зону.` : 'На схеме только зоны: двор, парк, набережная. Точное место не видит никто.'}</p></div>`;
+      <p class="live-note" aria-live="polite">${S.walking ? `Вы гуляете: ${esc(zoneById(S.walking.zone).name)}, ещё ${walkLeft()} мин. Мамы района видят только эту зону.` : 'На схеме только места района, без точек. Точное место не видит никто.'}</p>
+      <p class="hint map-hint">Нажмите на место — увидите, кто там гуляет. Нажмите на пустое место схемы, чтобы добавить своё.</p>
+      <div class="add-row">${addPlaceBtn('map')}</div></div>`;
     return `<div class="group" id="moms-list">${n ? list.map(momRow).join('')
       : `<div class="empty"><h3>С такими фильтрами никого нет</h3><p>Уберите часть фильтров или добавьте соседние районы.</p><button class="btn sm" data-act="f-reset">Сбросить фильтры</button></div>`}</div>
       <p class="small muted sort-note">Сначала мамы, которые гуляют сейчас, затем с детьми вашего возраста.</p>
@@ -804,7 +844,8 @@
       <div class="field"><label for="nw-title">Название <span class="opt">(необязательно)</span></label><input id="nw-title" class="input" data-draft="title" placeholder="Например, круг вокруг пруда" value="${esc(d.title)}" autocomplete="off"></div>
       ${chipGroup('nw-day', 'Когда', [0, 1, 2, 3].map(x => [String(x), dayLabel(x).split(',')[0]]), v => d.day === v, 'wd-day', true)}
       <div class="field"><label for="nw-time">Время <span class="req" aria-hidden="true">*</span></label><input id="nw-time" type="time" class="input" data-draft="time" value="${esc(d.time)}" aria-required="true"></div>
-      ${chipGroup('nw-zone', 'Где', D.zones.map(z => [z.id, z.name]), v => d.zone === v, 'wd-zone', true)}
+      ${chipGroup('nw-zone', 'Где', allZones().map(z => [z.id, z.name]), v => d.zone === v, 'wd-zone', true)}
+      <div class="add-row">${addPlaceBtn('new')}</div>
       ${chipGroup('nw-age', 'Для кого', D.ages.map(a => [a, a]), v => d.age === v, 'wd-age', true)}
       <div class="group"><div class="toggle"><span>В помещении<small>Игровая, кафе с детской зоной</small></span><button class="switch" role="switch" aria-checked="${!!d.indoor}" data-act="wd-indoor" aria-label="В помещении"></button></div></div>
       ${d.dirty ? '<p class="hint" style="margin-top:16px">Черновик сохраняется сам. <button class="back" data-act="discard-walk" style="display:inline-flex">Очистить черновик</button></p>' : ''}
@@ -886,17 +927,22 @@
     </div>`;
   };
 
-  const SET = [['set-account', 'Аккаунт'], ['set-docs', 'Документы'], ['set-place', 'Город и район'], ['set-about', 'О себе'], ['set-privacy', 'Статус'], ['set-notify', 'Уведомления'], ['set-safety', 'Безопасность'], ['set-help', 'Помощь'], ['set-proto', 'Прототип']];
+  const SET = [['set-about', 'О вас'], ['set-account', 'Аккаунт'], ['set-docs', 'Документы'], ['set-place', 'Город и район'], ['set-privacy', 'Статус'], ['set-notify', 'Уведомления'], ['set-safety', 'Безопасность'], ['set-help', 'Помощь'], ['set-proto', 'Прототип']];
   V.profile = () => `<div class="scr settings"><div class="settings-grid">
     <nav class="set-nav" aria-label="Разделы профиля">${SET.map(([id, l]) => `<button data-act="jump" data-to="${id}">${l}</button>`).join('')}</nav>
     <div>
     <div class="me">${myAva('lg')}<div><h1>${esc(S.name)} ${okBadge}</h1><p>Малыш: ${esc(kidsText())}</p></div></div>
     <div class="note">${I.shield}<div class="grow">Профиль подтверждён ${verifierName(S.verifyBy)}. Значок проверки видят другие мамы.</div></div>
+    <h2 class="sec" id="set-about">О вас</h2>
+    <div class="group">
+      <button class="row link" data-act="name-info" aria-haspopup="dialog"><span class="grow"><h3>Имя</h3><p>${esc(S.name)} — из ${nameSrc(S.verifyBy)}</p></span>${chev}</button>
+      <a class="row link" href="#child"><span class="grow"><h3>Ребёнок</h3><p>Малыш: ${esc(kidsText())}. Изменить месяц и год рождения</p></span>${chev}</a>
+      <a class="row link" href="#about"><span class="grow"><h3>Интересы и время прогулок</h3><p>${esc([S.interests.join(', '), S.times.join(', ').toLowerCase()].filter(Boolean).join(' · ') || 'Не заполнено')}</p></span>${chev}</a>
+    </div>
     <h2 class="sec" id="set-account">Аккаунт</h2>
     <div class="group">
-      <div class="row"><span class="grow"><h3>Номер телефона</h3><p>${S.phone ? `+7 ••• •••-••-${S.phone.slice(-2)}` : 'Не указан: вы входите через Госуслуги'}</p></span></div>
+      <a class="row link" href="#phone"><span class="grow"><h3>Номер телефона</h3><p>${S.phone ? `+7 ••• •••-••-${S.phone.slice(-2)}. Сменить номер` : 'Не указан. Добавить номер — чтобы входить и по SMS'}</p></span>${chev}</a>
       <div class="row"><span class="grow"><h3>Подтверждён ${verifierName(S.verifyBy)}</h3><p>${S.verifiedAt ? new Date(S.verifiedAt + 'T12:00:00').toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }) : ''}</p></span></div>
-      <a class="row link" href="#child"><span class="grow"><h3>Ребёнок</h3><p>Малыш: ${esc(kidsText())}. Изменить месяц и год рождения</p></span>${chev}</a>
       <button class="row link" data-act="logout"><span class="grow"><h3>Выйти</h3><p>Данные останутся. Войти снова — по номеру${S.phone ? '' : ' или через Госуслуги'}</p></span>${chev}</button>
     </div>
     <h2 class="sec" id="set-docs">Документы</h2>
@@ -906,8 +952,6 @@
       <a class="row link" href="#city"><span class="grow"><h3>Город</h3><p>${esc(cityName())}</p></span>${chev}</a>
       <a class="row link" href="#area"><span class="grow"><h3>Район</h3><p>${esc(S.district ? S.area : WHOLE)}</p></span>${chev}</a>
     </div>
-    <h2 class="sec" id="set-about">О себе</h2>
-    <div class="group"><a class="row link" href="#about"><span class="grow"><h3>Имя, интересы, время прогулок</h3><p>${esc([S.interests.join(', '), S.times.join(', ').toLowerCase()].filter(Boolean).join('. ') || 'Не заполнено')}</p></span>${chev}</a></div>
     <h2 class="sec" id="set-privacy">Статус: как вас видят</h2>
     <div class="group vis-list" role="group" aria-label="Статус">${visRows(['now', 'plan', 'hidden'])}</div>
     <p class="hint">Точный адрес не видит никто. «Гуляю сейчас» выключается сам, когда прогулка заканчивается.</p>
@@ -973,6 +1017,7 @@
   const nextStep = () => !S.signedIn ? 'login' : !S.consentAt ? 'consent' : !S.verified ? 'verify' : !S.city ? 'city' : !S.area ? 'area' : !S.children.length ? 'child' : !S.name ? 'about' : null;
   const gate = base => {
     if (base === 'code' && !S.pending.phone) return 'login';
+    if (base === 'phone' && !(S.signedIn && S.onboarded)) return S.signedIn ? nextStep() || 'about' : S.onboarded ? 'login' : 'welcome';
     if (base === 'consent' && !S.signedIn && S.pending.provider) return null;
     if (!S.signedIn) {
       if (FLOW.includes(base)) return 'login';
@@ -981,7 +1026,7 @@
       demoFill(); return null;
     }
     if (S.onboarded) {
-      if (['login', 'code', 'consent'].includes(base)) return 'home';
+      if (['login', 'consent'].includes(base) || (base === 'code' && !S.pending.change)) return 'home';
       return !S.area && !['area', 'city', 'doc', 'checklist', 'welcome'].includes(base) ? 'area' : null;
     }
     if (['login', 'code'].includes(base)) return nextStep() || 'about';
@@ -1129,10 +1174,41 @@
   // ---------- sheets ----------
   const walkSheet = () => {
     openSheet(`<h2 id="sheet-title">Гуляю сейчас</h2><p>Мамы района увидят зону, где вы гуляете, пока не закончите прогулку. Геопозиция не нужна: зону выберите сами.</p>
-      ${sheetChips('zone', 'Где вы', D.zones.map(z => [z.id, z.name]), draft.zone)}
+      ${sheetChips('zone', 'Где вы', allZones().map(z => [z.id, z.name]), draft.zone)}
+      <div class="add-row">${addPlaceBtn('walk')}</div>
       ${sheetChips('min', 'Сколько ещё гуляете', [['30', '30 минут'], ['60', '1 час'], ['120', '2 часа']], draft.min)}
       <div class="field"><label for="walk-note">Что вы делаете <span class="opt">(необязательно)</span></label><input id="walk-note" class="input" placeholder="Например, иду к горке" value="${esc(draft.note || '')}" autocomplete="off"></div>
       <div class="btns"><button class="btn lamp" data-act="confirm-walk">Начать прогулку</button>${cancelBtn}</div>`);
+  };
+  // A place on the scheme: who walks there now, walk here, show as a list; yours can be deleted, others' reported.
+  const zoneSheet = id => {
+    const z = zoneById(id), own = z.by === 'me', other = z.by && !own;
+    const here = D.walkingNow.filter(w => !S.blocked.includes(w.mom) && momById(w.mom) && momById(w.mom).zone === id);
+    const rows = here.map(w => { const m = momById(w.mom); return `<a class="row link" href="#mom-${m.id}">${ava(m.name, m.hue)}<span class="grow"><h3>${esc(m.name)}</h3><p>${esc(m.kidNote)}, ещё ${w.left} мин</p></span>${chev}</a>`; }).join('');
+    openSheet(`<h2 id="sheet-title">${esc(z.name)}</h2>
+      <p>${own ? 'Вы добавили это место. Его видят все мамы района.' : other ? `Место добавила ${esc((momById(z.by) || {}).name || 'мама района')}. Его видят все мамы района.` : 'Место района.'}</p>
+      <h3 class="lbl">Сейчас гуляют</h3>
+      ${rows ? `<div class="group">${rows}</div>` : '<p class="hint">Сейчас здесь никто не гуляет.</p>'}
+      <div class="btns"><button class="btn lamp" data-act="zone-walk" data-id="${esc(id)}">${S.walking ? 'Перейти сюда' : 'Гуляю здесь'}</button><button class="btn ghost" data-act="zone-list" data-id="${esc(id)}">Показать списком</button></div>
+      ${own ? `<button class="btn sm danger-ghost" data-act="place-delete" data-id="${esc(id)}" aria-haspopup="dialog">Удалить место</button>`
+        : other ? `<button class="btn sm ghost" data-act="place-report" data-id="${esc(id)}">Пожаловаться на место</button>` : ''}`);
+  };
+  // A new place: a rough mark on the scheme and the name moms know it by. No addresses: moms' safety first.
+  let placeDraft = null;
+  const placeSheet = () => openSheet(`<h2 id="sheet-title">Новое место</h2>
+      <p>Отметьте на схеме, где это примерно, и назовите так, как место знают мамы района. Его увидят все мамы района — областью, без точки.</p>
+      <div class="map pick" id="place-map">${mapSvg(true)}</div>
+      <div class="field"><label for="place-name">Название <span class="req" aria-hidden="true">*</span></label>
+        <input id="place-name" class="input" maxlength="${PLACE_LEN}" value="${esc(placeDraft.name || '')}" data-enter="place-add" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" aria-required="true" aria-describedby="place-hint place-err">
+        <p class="hint" id="place-hint">Например, «Сквер у ДК» или «Площадка у фонтана». До ${PLACE_LEN} символов, без адресов, номеров домов и телефонов.</p>
+        <p class="err" id="place-err" role="alert" hidden></p></div>
+      <div class="btns"><button class="btn" data-act="place-add">Добавить место</button><button class="btn ghost" data-act="place-cancel">Отменить</button></div>`, '#place-name');
+  const PLACE_ADDR = /(^|[^а-яё])(ул\.|улиц|просп|пр-т|переул|пер\.|шоссе|бульв|б-р|д\.\s*\d|дом\s*\d|кв\.|квартир|подъезд|корп|стр\.\s*\d|строени|этаж)|\d+\s*[а-яё]?\s*[\/,]\s*\d/i;
+  const placeBack = id => {
+    const back = placeDraft && placeDraft.back; placeDraft = null;
+    if (back === 'walk') { if (id) draft.zone = id; walkSheet(); return; }
+    if (back === 'new' && id) { S.walkDraft.zone = id; S.walkDraft.dirty = true; save(); }
+    closeSheet(true); rerender();
   };
   const statusSheet = () => openSheet(`<h2 id="sheet-title">Как вас видят</h2><p>Точный адрес не видит никто. Статус можно поменять в любой момент.</p>
       <div class="group vis-list" role="group" aria-labelledby="sheet-title">${visRows(['now', 'plan', 'hidden'])}</div>
@@ -1144,7 +1220,7 @@
       ${S.district ? `<div class="field"><span class="lbl" id="f-area-lbl">Район</span><div class="chips" role="group" aria-labelledby="f-area-lbl">${[[false, `Только «${S.area}»`], [true, 'И соседние районы']].map(([v, l]) => `<button class="chip ${S.filters.wide === v ? 'on' : ''}" data-act="f-wide" data-v="${v ? 1 : 0}" aria-pressed="${S.filters.wide === v}">${esc(l)}</button>`).join('')}</div></div>` : ''}
       ${fChips('ages', 'Возраст ребёнка', D.ages.map(a => [a, S.kids.includes(a) ? `${a}, как у вас` : a]))}
       ${fChips('interests', 'Интересы', D.interests.map(a => [a, a]))}
-      ${fChips('zones', 'Место прогулки', D.zones.map(z => [z.id, z.name]))}
+      ${fChips('zones', 'Место прогулки', allZones().map(z => [z.id, z.name]))}
       ${fChips('times', 'Время прогулки', D.times.map(t => [t, t]))}
       <div class="btns"><button class="btn" data-act="close-sheet" id="f-show">${showLabel()}</button><button class="btn ghost" data-act="f-reset">Сбросить фильтры</button></div>`);
   const INTRO = [
@@ -1213,6 +1289,10 @@
       const input = document.getElementById('sms'), v = input.value.replace(/\D/g, '');
       if (v.length !== 4) return fieldErr(input, 'Введите 4 цифры из SMS');
       if (v !== '1234') return fieldErr(input, 'Код не подошёл. Проверьте SMS или запросите новый код');
+      if (S.pending.change) {
+        const had = !!S.phone; S.phone = S.pending.phone; S.pending = {}; save();
+        toast(had ? 'Номер изменён. Входите по новому номеру.' : 'Номер добавлен. Теперь можно входить и по SMS.'); go('profile'); return;
+      }
       // One account per browser in the prototype; it opens only the way it was made. In the product the server matches the proven number.
       if (S.onboarded && !S.phone) return fieldErr(input, 'Этот аккаунт создан через Госуслуги. Войдите через Госуслуги.');
       if (S.phone && S.phone !== S.pending.phone) return fieldErr(input, 'В этом браузере уже есть аккаунт с другим номером. Войдите с ним или сбросьте данные прототипа в «Экранах прототипа».');
@@ -1220,7 +1300,13 @@
       go(S.onboarded ? 'home' : nextStep() || 'about');
     },
     'code-resend': () => { toast('Отправили новый код. В прототипе это снова 1234'); startResend(); document.getElementById('sms')?.focus(); },
-    'code-edit': () => go('login'),
+    'code-edit': () => go(S.pending.change ? 'phone' : 'login'),
+    'phone-send': () => {
+      const input = document.getElementById('phone'), d = normPhone(input.value);
+      if (!validPhone(d)) return fieldErr(input, PHONE_ERR);
+      if (d === S.phone) return fieldErr(input, 'Это ваш текущий номер. Введите новый.');
+      S.pending = { phone: d, change: true }; save(); go('code');
+    },
     'consent-next': () => {
       const box = document.getElementById('consent-ok');
       if (!box.checked) { document.getElementById('consent-err').hidden = false; box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
@@ -1307,12 +1393,16 @@
     'time': el => { const v = el.dataset.v; S.times = S.times.includes(v) ? S.times.filter(x => x !== v) : S.times.concat(v); el.classList.toggle('on'); el.setAttribute('aria-pressed', S.times.includes(v)); save(); },
     'about-cancel': () => { if (aboutSnap) Object.assign(S, aboutSnap); aboutSnap = null; save(); go('profile'); },
     'about-next': () => {
-      const input = document.getElementById('name');
-      if (!requireValue(input)) return;
-      S.name = input.value.trim(); aboutSnap = null; save();
+      aboutSnap = null; save();
       if (S.onboarded) { toast('Изменения сохранены'); go('profile'); } else { S.onboarded = true; save(); go('home'); }
     },
     'verify-start': el => { verifyMsg = ''; providerSheet(el.dataset.id); },
+    'name-info': () => openSheet(`<h2 id="sheet-title">Имя из ${nameSrc(S.verifyBy)}</h2>
+      <p>Имя приходит из ${nameSrc(S.verifyBy)} при подтверждении профиля. Так мамы знают, что вы — это вы, и значок проверки рядом с именем честный. Поменять имя вручную нельзя.</p>
+      <p>Если имя изменилось, пройдите подтверждение заново: возьмём имя из ответа сервиса.</p>
+      <div class="btns"><button class="btn" data-act="reverify">Пройти подтверждение заново</button><button class="btn ghost" data-act="close-sheet">Закрыть</button></div>`, null, 'dialog'),
+    'reverify': () => { S.reverify = true; verifyMsg = ''; save(); closeSheet(true); go('verify'); },
+    'reverify-cancel': () => { S.reverify = false; save(); go('profile'); },
     'verify-continue': () => go(S.onboarded ? 'home' : nextStep() || 'about'),
     'provider-allow': el => verifyDone(el.dataset.id, 'ok'),
     'provider-demo': el => verifyDone(el.dataset.id, el.dataset.case),
@@ -1324,6 +1414,57 @@
     'login-gos': () => {
       S.pending = { provider: 'gos' }; save();
       if (S.consentAt) providerSheet('gos'); else go('consent');
+    },
+    // Places: open one, add one (from the scheme, «Где вы» or a new walk), delete yours, report someone else's.
+    'zone-open': el => zoneSheet(el.dataset.id),
+    'zone-walk': el => {
+      const id = el.dataset.id;
+      if (S.walking) { S.walking.zone = id; S.lastZone = id; save(); closeSheet(true); rerender(); toast(`Теперь мамы видят: ${zoneById(id).name}`); return; }
+      draft = { zone: id, min: '60', note: '' }; walkSheet();
+    },
+    'zone-list': el => { S.filters.zones = [el.dataset.id]; S.momsView = 'list'; save(); closeSheet(true); rerender(); },
+    'map-tap': (el, e) => {
+      const r = el.getBoundingClientRect(), x = Math.round((e.clientX - r.left) / r.width * 360), y = Math.round((e.clientY - r.top) / r.height * 290);
+      if (el.closest('#place-map')) { placeDraft.name = document.getElementById('place-name').value; placeDraft.x = x; placeDraft.y = y; placeSheet(); return; }
+      if (ownPlaces().length >= PLACES_MAX) { toast('Вы добавили три своих места — это максимум. Удалите одно в его карточке на схеме.'); return; }
+      placeDraft = { back: 'map', x, y, name: '' }; placeSheet();
+    },
+    'place-new': el => {
+      if (el.dataset.back === 'walk') { const note = document.getElementById('walk-note'); if (note) draft.note = note.value; }
+      placeDraft = { back: el.dataset.back, x: null, y: null, name: '' }; placeSheet();
+    },
+    'place-cancel': () => placeBack(null),
+    'place-add': () => {
+      const input = document.getElementById('place-name'), name = input.value.trim().replace(/\s+/g, ' ');
+      placeDraft.name = name;
+      const err = m => { const e = document.getElementById('place-err'); e.textContent = m; e.hidden = false; input.setAttribute('aria-invalid', 'true'); input.focus(); };
+      if (!name) return err('Напишите название — например, «Сквер у ДК».');
+      if (unsafeText(name) || PLACE_ADDR.test(name)) return err('Без адресов, номеров домов и телефонов — так мы бережём безопасность мам. Назовите место так, как его знают мамы: «Сквер у ДК».');
+      const same = allZones().find(z => ikey(z.name) === ikey(name));
+      if (same) { toast(`Такое место уже есть — выбрали «${same.name}»`); placeBack(same.id); return; }
+      if (ownPlaces().length >= PLACES_MAX) return err('Вы добавили три своих места — это максимум.');
+      if (placeDraft.x == null) return err('Отметьте на схеме, где это место — примерно.');
+      const id = 'p-' + Date.now().toString(36);
+      S.places.push({ id, name: name.charAt(0).toUpperCase() + name.slice(1), x: placeDraft.x, y: placeDraft.y, by: 'me' }); save();
+      toast('Место добавлено — его увидят мамы района');
+      placeBack(id);
+    },
+    'place-delete': el => {
+      const id = el.dataset.id, z = zoneById(id);
+      const used = (S.walking && S.walking.zone === id) || allWalks().some(w => w.host === 'me' && w.zone === id);
+      if (used) { toast('Здесь ваша прогулка. Закончите или отмените её, чтобы удалить место.'); return; }
+      openSheet(`<h2 id="sheet-title">Удалить место «${esc(z.name)}»?</h2><p>Место пропадёт со схемы и из списков у всех мам района.</p>
+        <div class="btns">${cancelBtn}<button class="btn danger" data-act="place-delete-confirm" data-id="${esc(id)}">Удалить место</button></div>`, '#sheet-cancel', 'dialog');
+    },
+    'place-delete-confirm': el => {
+      const id = el.dataset.id;
+      S.places = S.places.filter(p => p.id !== id); S.filters.zones = S.filters.zones.filter(z => z !== id); save();
+      closeSheet(true); rerender(); toast('Место удалено');
+    },
+    'place-report': el => {
+      const id = el.dataset.id;
+      S.hiddenPlaces = S.hiddenPlaces.concat(id); S.filters.zones = S.filters.zones.filter(z => z !== id); save();
+      closeSheet(true); rerender(); toast('Спасибо. Место скрыто у вас, модератор его проверит.');
     },
     'start-walk': () => { draft = { zone: S.lastZone || 'park', min: '60', note: '' }; walkSheet(); },
     'status': () => statusSheet(),
@@ -1394,7 +1535,7 @@
     'draft': el => {
       draft[el.dataset.k] = el.dataset.v;
       if (el.dataset.k === 'reason') document.getElementById('rep-err').hidden = true;
-      el.parentElement.querySelectorAll('.chip').forEach(c => { const on = c === el; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
+      el.parentElement.querySelectorAll('.chip[data-v]').forEach(c => { const on = c === el; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
     },
     'confirm-walk': () => {
       draft.note = document.getElementById('walk-note').value;
@@ -1434,10 +1575,10 @@
         later(2500, () => acceptOut(id)); return;
       }
       if (S.joined.includes(id)) { S.joined = S.joined.filter(x => x !== id); save(); rerender('[data-act="join-now"]'); toast(`Вы больше не идёте к ${m.dat}`); return; }
-      S.joined.push(id); addMsg(id, 'me', 'Иду к вам, буду минут через 10!'); save(); rerender('[data-act="join-now"]');
-      toast(`Написали ${m.dat}, что вы идёте`, { to: 'chat-' + id, label: 'Открыть чат' });
-      later(2500, () => { addMsg(id, id, replies[id]); S.unread[id] = (S.unread[id] || 0) + 1; save(); });
-      later(9000, () => { if (!S.meetAsk) { S.meetAsk = id; save(); if (['home', 'moms'].includes(current) && !sheetRoot.innerHTML) render(); } });
+      // Nothing is sent for her: the chat opens with the message ready, she edits or sends it.
+      if (!(S.msgDraft[id] || '').trim()) S.msgDraft[id] = 'Иду к вам, буду минут через 10!';
+      if (!S.joinIntent.includes(id)) S.joinIntent.push(id);
+      save(); go('chat-' + id);
     },
     'invite': () => {
       const text = `Привет! Я гуляю с малышом ${areaIn()} через MommyFlow. Присоединяйся, будем гулять вместе: https://example.com/invite`;
@@ -1527,7 +1668,7 @@
 
   const setWalkDraft = (k, v, el) => {
     S.walkDraft[k] = v; S.walkDraft.dirty = true; save();
-    el.parentElement.querySelectorAll('.chip').forEach(c => { const on = c === el; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
+    el.parentElement.querySelectorAll('.chip[data-v]').forEach(c => { const on = c === el; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
     refreshPreview();
   };
   const blockMom = id => {
@@ -1547,6 +1688,14 @@
 
 
   const ADDRESS = /(кв\.|квартир|подъезд|этаж|домофон|\bдом\s*\d)/i;
+  // The first message after «Присоединиться» is what says she is coming: then the demo answer and «встретились?».
+  const joinSent = id => {
+    S.joinIntent = S.joinIntent.filter(x => x !== id);
+    if (!liveOf(id) || S.joined.includes(id)) return;
+    S.joined.push(id); save();
+    later(2500, () => { addMsg(id, id, replies[id]); S.unread[id] = (S.unread[id] || 0) + 1; save(); });
+    later(9000, () => { if (!S.meetAsk) { S.meetAsk = id; save(); if (['home', 'moms'].includes(current) && !sheetRoot.innerHTML) render(); } });
+  };
   const doSend = (id, force) => {
     const input = document.getElementById('msg'); const text = input.value.trim();
     if (!text) { input.focus(); return; }
@@ -1555,7 +1704,9 @@
         <div class="btns"><button class="btn" data-act="edit-msg">Изменить сообщение</button><button class="btn ghost" data-act="send-check" data-id="${esc(id)}">Отправить как есть</button></div>`, null, 'dialog');
       return;
     }
-    addMsg(id, 'me', text); delete S.msgDraft[id]; save(); render();
+    addMsg(id, 'me', text); delete S.msgDraft[id]; save();
+    if (S.joinIntent.includes(id)) joinSent(id);
+    render();
     document.getElementById('msg')?.focus();
     const group = id.startsWith('g-');
     const who = group ? ((allWalks().find(w => 'g-' + w.id === id) || {}).host || 'anya') : id;
@@ -1585,6 +1736,7 @@
       if (!S.onboarded) { setDistrict(t.value); save(); }
     }
     if (t.id === 'district-q') filterDistricts(t.value);
+    if (t.id === 'place-name') { const e = document.getElementById('place-err'); if (e) e.hidden = true; t.removeAttribute('aria-invalid'); }
     if (t.id === 'name') { S.name = t.value; save(); }
     if (t.dataset.chat) { S.msgDraft[t.dataset.chat] = t.value; save(); }
     if (t.dataset.draft && S.walkDraft) { S.walkDraft[t.dataset.draft] = t.value; S.walkDraft.dirty = true; save(); refreshPreview(); }

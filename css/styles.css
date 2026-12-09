@@ -91,7 +91,7 @@ a, button, summary, label { -webkit-tap-highlight-color: transparent; }
 #view { flex: 1; }
 #view:focus { outline: none; }
 .side { display: none; }
-.tabbar { position: sticky; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); background: var(--scr); padding: 4px 4px max(12px, var(--sa-bottom)); }
+.tabbar { position: sticky; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); background: var(--scr); padding: 4px 4px max(12px, var(--sa-bottom));  /* iOS Safari draws page content under its floating toolbar: the bar continues down in its own colour, without adding scroll */ box-shadow: 0 64px 0 var(--scr), 0 128px 0 var(--scr); }
 .tabbar[hidden] { display: none; }
 .tab { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 52px; color: var(--muted); font-size: var(--fs-meta); line-height: 1.4; text-decoration: none; position: relative; border-radius: 12px; }
 .tab svg { width: 24px; height: 24px; }
@@ -415,6 +415,16 @@ fieldset.field > legend { padding: 0; }
 @keyframes drop { from { transform: translateY(-12px); opacity: 0; } }
 
 /* medium and up: web app */
+/* Live scheme: transparent buttons over each place of the district; tap an empty spot to add a place. */
+.map svg[data-act="map-tap"] { cursor: crosshair; }
+.zone-hit { position: absolute; width: 96px; height: 76px; transform: translate(-50%, -50%); border: 0; border-radius: 24px; background: transparent; cursor: pointer; }
+.zone-hit:hover { background: rgb(255 255 255 / 0.06); }
+.zone-hit:focus-visible { outline: 3px solid var(--pine); outline-offset: 0; }
+.map.pick { margin: 12px 0; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); }
+.map.pick svg { display: block; width: 100%; height: auto; }
+.add-row { margin-top: 8px; }
+.name-line { margin: 4px 0 0; }
+.map-hint { margin: 8px 0 0; }
 /* Demo profile label: a strip on top of the screen on phones, a note under the logo when the sidebar shows. */
 .demo-bar { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 8px 16px; background: var(--lamp-soft, var(--card)); color: var(--ink); font-size: 13px; line-height: 1.4; border-bottom: 1px solid var(--line); }
 .demo-bar svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
