@@ -118,7 +118,34 @@
   const visibleMoms = () => D.moms.filter(m => !S.blocked.includes(m.id));
   const matches = m => S.kids.includes(m.kid);
   const liveOf = id => S.blocked.includes(id) ? null : D.walkingNow.find(w => w.mom === id) || null;
-  const common = m => m.interests.filter(i => S.interests.includes(i));
+  // Интересы совпадают, если текст тот же или смысл тот же: общая тема из списка или общий корень слова у двух своих интересов.
+  // В продукте сравнение по смыслу делает сервер; здесь — словарь тем, чтобы показать поведение.
+  const ikey = t => String(t).toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const TOPICS = {
+    'Долгие прогулки': ['прогул', 'гуля', 'ходьб', 'ходит', 'парк', 'лес', 'поход', 'пешк'],
+    'Кофе с собой': ['кофе', 'кофей', 'чай', 'чаепит', 'капучин', 'латте'],
+    'Слинг': ['слинг', 'переноск', 'эргорюкзак', 'ношени'],
+    'Спорт с коляской': ['спорт', 'бег', 'фитнес', 'трениров', 'зарядк', 'скандинав', 'велосип', 'плаван'],
+    'Книги': ['книг', 'чтени', 'читат', 'читаю', 'литератур', 'аудиокниг'],
+    'Развивашки': ['развив', 'монтессори', 'занятия', 'игры', 'игра', 'творчеств', 'рисов', 'лепк', 'музык'],
+    'Йога после родов': ['йог', 'пилатес', 'растяжк', 'восстановл', 'медитац'],
+    'Готовка': ['готовк', 'готовл', 'готовит', 'рецепт', 'кулинар', 'выпеч', 'прикорм'],
+    'Фото': ['фото', 'съемк', 'фотограф'],
+    'Работа в декрете': ['работ', 'фриланс', 'удален', 'бизнес', 'карьер', 'подработ', 'заработ'],
+    'Двойняшки': ['двойн', 'близнец', 'тройн', 'погодк'],
+    'Особые дети': ['особые', 'особых', 'аутизм', 'дцп', 'инвалид', 'синдром']
+  };
+  const STOP = new Set(['после', 'перед', 'вместе', 'люблю', 'очень', 'интерес', 'детьми', 'детей', 'малыш', 'малыша', 'малышом', 'мамы', 'мама', 'для']);
+  const topicsOf = t => { const k = ikey(t), ws = k.split(' '); return Object.keys(TOPICS).filter(p => ikey(p) === k || TOPICS[p].some(x => ws.some(w => w.startsWith(x)))); };
+  const stems = t => ikey(t).split(' ').filter(w => w.length >= 4 && !STOP.has(w)).map(w => w.slice(0, 5));
+  const sameInterest = (a, b) => {
+    if (ikey(a) === ikey(b)) return true;
+    const ta = topicsOf(a); if (topicsOf(b).some(x => ta.includes(x))) return true;
+    // Две своих формулировки без темы из списка: общий корень слова («Вязание» и «Вязание спицами»).
+    if (D.interests.includes(a) || D.interests.includes(b)) return false;
+    const sa = stems(a); return stems(b).some(x => sa.includes(x));
+  };
+  const common = m => m.interests.filter(i => S.interests.some(j => sameInterest(i, j)));
   const status = () => S.walking ? 'now' : S.visibility;
   const VIS = {
     now: ['Гуляю сейчас', 'Мамы района видят зону, где вы гуляете, пока не закончите прогулку.'],
@@ -526,13 +553,29 @@
     ${S.onboarded ? barAct('child-cancel', 'Отменить', '<button class="btn" data-act="child-next">Сохранить</button>') : bar('area', 'Назад', '<button class="btn" data-act="child-next">Сохранить</button>')}`);
   };
 
+  // Свои интересы: до пяти, до 50 символов, без ссылок и номеров телефонов (их увидят другие мамы).
+  const OWN_MAX = 5, OWN_LEN = 50;
+  let ownOpen = false;
+  const ownInterests = () => S.interests.filter(i => !D.interests.includes(i));
+  const UNSAFE = /(https?:|www\.|t\.me|@[a-z0-9_]|[a-zа-я0-9-]+\.(ru|рф|com|net|org|me|su|io|info|рус|online|site)(?![a-zа-я0-9]))/i;
+  const unsafeText = t => UNSAFE.test(t) || (t.match(/\d/g) || []).length >= 7;
+  const interestsField = () => {
+    const own = ownInterests(), full = own.length >= OWN_MAX;
+    return `<div class="field"><span class="lbl" id="interests-lbl">Что вам интересно <span class="opt">(необязательно)</span></span>
+      <div class="chips" role="group" aria-labelledby="interests-lbl" id="interests">${D.interests.map(a => `<button class="chip ${S.interests.includes(a) ? 'on' : ''}" data-act="interest" data-v="${esc(a)}" aria-pressed="${S.interests.includes(a)}">${esc(a)}</button>`).join('')}${own.map(a => `<button class="chip on own" data-act="interest-remove" data-v="${esc(a)}" aria-label="Убрать свой интерес: ${esc(a)}">${esc(a)}${I.x}</button>`).join('')}${full || ownOpen ? '' : '<button class="chip add" data-act="interest-new" aria-controls="own-add">+ Свой интерес</button>'}</div>
+      ${ownOpen && !full ? `<div class="own-add" id="own-add"><label for="own-int">Свой интерес</label>
+        <div class="own-row"><input id="own-int" class="input" maxlength="${OWN_LEN}" data-enter="interest-add" placeholder="Например, вязание" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" aria-describedby="own-hint own-err"><button class="btn sm" data-act="interest-add">Добавить</button><button class="back" data-act="interest-close">Отменить</button></div>
+        <p class="hint" id="own-hint">До ${OWN_LEN} символов, без ссылок и номеров телефонов. Можно добавить до пяти своих интересов.</p>
+        <p class="err" id="own-err" hidden></p></div>` : ''}
+      ${full ? '<p class="hint">Добавлено пять своих интересов — это максимум. Уберите один, чтобы добавить другой.</p>' : ''}</div>`;
+  };
   V.about = () => wizard(5, `
     ${S.onboarded ? '' : steps(5)}
     <div class="head"><div><h1>Расскажите о себе</h1><p>Это увидят только проверенные мамы.</p></div></div>
     <div class="field"><label for="name">Как вас зовут <span class="req" aria-hidden="true">*</span></label>
       <input id="name" class="input" data-req="name-err" value="${esc(S.name)}" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" aria-required="true" aria-describedby="name-err">
       <p class="err" id="name-err" hidden>Напишите имя, чтобы мамам было как к вам обратиться.</p></div>
-    ${chipGroup('interests', 'Что вам интересно', D.interests.map(a => [a, a]), v => S.interests.includes(v), 'interest', false)}
+    ${interestsField()}
     ${chipGroup('times', 'Когда обычно гуляете', ['Утром', 'Днём', 'Вечером'].map(a => [a, a]), v => S.times.includes(v), 'time', false)}
     ${S.onboarded ? barAct('about-cancel', 'Отменить', '<button class="btn" data-act="about-next">Сохранить изменения</button>') : bar('child', 'Назад', '<button class="btn" data-act="about-next">Перейти на главную</button>')}`);
 
@@ -843,7 +886,7 @@
   V.mom = id => {
     const m = momById(id);
     if (!m) return V.home();
-    const common = m.interests.filter(i => S.interests.includes(i));
+    const shared = common(m);
     const hers = allWalks().filter(w => (w.going || []).includes(m.id) || w.host === m.id).sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
     const rel = relation(m.id), live = liveOf(m.id);
     return `<div class="scr detail">
@@ -864,7 +907,7 @@
       <p class="prose">${esc(m.about)}</p>
       <h2 class="sec">Интересы</h2>
       <p class="prose">${esc(m.interests.map((x, i) => i ? x.toLowerCase() : x).join(', '))}.</p>
-      ${common.length ? `<p class="hint">Общее с вами: ${esc(common.join(', ').toLowerCase())}.</p>` : ''}
+      ${shared.length ? `<p class="hint">Общее с вами: ${esc(shared.join(', ').toLowerCase())}.</p>` : ''}
       <h2 class="sec">Её прогулки <span>${hers.length ? hers.length : ''}</span></h2>
       ${hers.length ? `<div class="group">${hers.map(walkItem).join('')}</div>`
         : `<div class="group"><div class="empty"><h3>Пока не записалась на прогулки</h3><p>${rel === 'contact' ? `Позовите ${esc(m.acc)} гулять: она получит приглашение в чат.` : `Предложите ${esc(m.dat)} познакомиться, а потом позовите гулять.`}</p></div></div>`}
@@ -951,6 +994,7 @@
     if (to) { history.replaceState(null, '', '#' + to); route(); return; }
     if (base === 'doc' && !current.startsWith('doc-')) docFrom = current;
     if (base !== 'child') draftKids = null;
+    if (base !== 'about') ownOpen = false;
     if ((base === 'chat' && !openChat(ref)) || (base === 'mom' && !openMom(ref))) {
       const m = momById(ref), blocked = m && S.blocked.includes(ref);
       // A mom's chat opens only after she accepted: a link to it goes to her profile instead.
@@ -1177,6 +1221,25 @@
       S.children = draftKids.map(c => ({ m: +c.m, y: +c.y })); draftKids = null; syncKids(); save();
       if (S.onboarded) { toast('Сохранено'); go('profile'); } else go('about');
     },
+    'interest-new': () => { ownOpen = true; rerender('#own-int'); },
+    'interest-close': () => { ownOpen = false; rerender('[data-act="interest-new"]'); },
+    'interest-add': () => {
+      const input = document.getElementById('own-int'), err = document.getElementById('own-err');
+      const say = t => { err.textContent = t; err.hidden = false; input.setAttribute('aria-invalid', 'true'); input.focus(); };
+      const v = input.value.replace(/\s+/g, ' ').trim();
+      if (!v) return say('Напишите интерес — например, «вязание» или «бассейн».');
+      if (unsafeText(v)) return say('Ссылки, номера телефонов и контакты в интересах нельзя — так мы бережём безопасность мам. Уберите их.');
+      const preset = D.interests.find(p => ikey(p) === ikey(v));
+      if (preset) {
+        if (!S.interests.includes(preset)) S.interests = S.interests.concat(preset);
+        ownOpen = false; save(); rerender('[data-act="interest-new"]'); toast(`«${preset}» уже есть в списке — отметили его`); return;
+      }
+      if (ownInterests().some(o => ikey(o) === ikey(v))) return say('Такой интерес уже добавлен.');
+      if (ownInterests().length >= OWN_MAX) return say('Можно добавить до пяти своих интересов.');
+      S.interests = S.interests.concat(v.charAt(0).toUpperCase() + v.slice(1)); ownOpen = false; save();
+      rerender(ownInterests().length < OWN_MAX ? '[data-act="interest-new"]' : '#interests .chip.own:last-child');
+    },
+    'interest-remove': el => { S.interests = S.interests.filter(x => x !== el.dataset.v); save(); rerender('[data-act="interest-new"]'); },
     'interest': el => { const v = el.dataset.v; S.interests = S.interests.includes(v) ? S.interests.filter(x => x !== v) : S.interests.concat(v); el.classList.toggle('on'); el.setAttribute('aria-pressed', S.interests.includes(v)); save(); },
     'time': el => { const v = el.dataset.v; S.times = S.times.includes(v) ? S.times.filter(x => x !== v) : S.times.concat(v); el.classList.toggle('on'); el.setAttribute('aria-pressed', S.times.includes(v)); save(); },
     'about-cancel': () => { if (aboutSnap) Object.assign(S, aboutSnap); aboutSnap = null; save(); go('profile'); },
@@ -1467,6 +1530,7 @@
       draftKids[+t.dataset.i][t.classList.contains('kid-m') ? 'm' : 'y'] = t.value;
       document.getElementById('kids-err').hidden = true; t.setAttribute('aria-invalid', 'false');
     }
+    if (t.id === 'own-int') { const e = document.getElementById('own-err'); if (e) e.hidden = true; t.setAttribute('aria-invalid', 'false'); }
     if (t.id === 'consent-ok' && t.checked) { document.getElementById('consent-err').hidden = true; t.setAttribute('aria-invalid', 'false'); }
     if (t.id === 'area' && !S.onboarded) { S.area = t.value; save(); }
     if (t.id === 'name') { S.name = t.value; save(); }
