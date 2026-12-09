@@ -425,6 +425,20 @@ fieldset.field > legend { padding: 0; }
 .add-row { margin-top: 8px; }
 .name-line { margin: 4px 0 0; }
 .map-hint { margin: 8px 0 0; }
+/* «Место встречи»: one row in the form, the picker with a list of district places */
+.pick-row { cursor: pointer; }
+.pick-row h3 { font-weight: 600; }
+.field > .group { margin: 0; }
+.pl-row[hidden], #pl-list[hidden], #pl-none[hidden] { display: none; }
+.pl-row.last-shown { border-bottom: 0; }
+#pl-list { margin-top: 4px; }
+#pl-none { margin-top: 8px; }
+.pl-sel { margin: 16px 0 8px; font-size: var(--fs-body); }
+#pl-name-row:empty { display: none; }
+#pl-name-row { margin-bottom: 8px; }
+.pick-line { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.pin-link { margin: -4px 0 4px -4px; }
+.pin-link svg { width: 18px; height: 18px; }
 /* Demo profile label: a strip on top of the screen on phones, a note under the logo when the sidebar shows. */
 .demo-bar { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 8px 16px; background: var(--lamp-soft, var(--card)); color: var(--ink); font-size: 13px; line-height: 1.4; border-bottom: 1px solid var(--line); }
 .demo-bar svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }

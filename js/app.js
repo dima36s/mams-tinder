@@ -29,6 +29,20 @@
   // Places of the district: the set zones plus places moms added (yours are in S.places). Reported ones are hidden for you.
   const allZones = () => D.zones.concat(S.places).filter(z => !S.hiddenPlaces.includes(z.id));
   const zoneById = id => allZones().find(z => z.id === id) || D.zones.concat(S.places).find(z => z.id === id) || D.zones[0];
+  // «Место встречи»: место района (zone) или точка на схеме (pin), плюс короткое уточнение. o — прогулка, черновик или выбор.
+  const placeName = o => o.zone ? zoneById(o.zone).name : o.pin ? 'Точка на карте' : '';
+  const placeLabel = o => placeName(o) + (o.detail ? ' · ' + o.detail : '');
+  // Places you can pick in a list: points (a yard) are not places of the map, so they are not listed.
+  const listZones = () => allZones().filter(z => z.kind !== 'point').sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  // The second line of a place in the list: its type when the name doesn't already say it, who named it, who walks there now.
+  const placeKind = z => {
+    const kind = z.kind && !ikey(z.name).startsWith(ikey(z.kind)) ? z.kind : '';
+    const who = z.by === 'me' ? 'добавили вы' : z.by ? `назвала ${(momById(z.by) || {}).name || 'мама района'}` : '';
+    const n = D.walkingNow.filter(w => !S.blocked.includes(w.mom) && momById(w.mom) && momById(w.mom).zone === z.id).length;
+    const live = n ? `сейчас ${plural(n, ['гуляет', 'гуляют', 'гуляют'])} ${n} ${plural(n, ['мама', 'мамы', 'мам'])}` : '';
+    const s = [kind, who, live].filter(Boolean).join(' · ');
+    return s && s.charAt(0).toUpperCase() + s.slice(1);
+  };
   const ico = p => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
   const I = {
     near: ico('<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
@@ -80,7 +94,7 @@
     visibility: 'plan', verifyBy: '', contacts: ['anya'], requestsIn: clone(D.requestsIn), requestsOut: {},
     filters: { wide: false, ages: [], interests: [], zones: [], times: [], q: '' }, momsView: 'list', tips: {}, introSeen: false,
     settings: { invites: true, walkers: false }, meetAsk: null, walkTab: 'soon', todoTab: 'all', lastZone: 'park',
-    places: [], hiddenPlaces: [], joinIntent: []
+    places: [], hiddenPlaces: [], joinIntent: [], recentPlaces: []
   });
   // Ребёнок хранится как месяц и год рождения; диапазон для подбора считается на сегодня.
   const today = () => { const d = now(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -269,10 +283,13 @@
   const zoneCounts = () => {
     const counts = {}, shown = new Set(momsFiltered().map(m => m.id));
     D.walkingNow.filter(w => shown.has(w.mom)).forEach(w => { const z = momById(w.mom).zone; counts[z] = (counts[z] || 0) + 1; });
-    if (S.walking) counts[S.walking.zone] = (counts[S.walking.zone] || 0) + 1;
+    if (S.walking && S.walking.zone) counts[S.walking.zone] = (counts[S.walking.zone] || 0) + 1;
     return counts;
   };
-  const mapSvg = pick => {
+  const labelPos = z => { const half = Math.min(z.name.length * 3.6 + 6, 150); return [Math.min(Math.max(z.x, half), 360 - half), z.y > 250 ? z.y - 20 : z.y + 30]; };
+  // o.pick — a scheme to choose on (no counts, no yard point); o.sel — the chosen place; o.pin — a point, drawn with id o.pinId; o.tap === false — not tappable.
+  const mapSvg = (o = {}) => {
+    const pick = !!o.pick;
     let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
     const counts = pick ? {} : zoneCounts();
     let trees = '';
@@ -282,21 +299,26 @@
       trees += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(5 + rnd() * 5).toFixed(1)}" fill="var(--tree)" opacity="${(0.65 + rnd() * 0.35).toFixed(2)}"/>`;
     }
     const house = (x, y, w, h) => `<rect x="${x}" y="${y + 4}" width="${w}" height="${h}" rx="3" fill="var(--house)"/><rect x="${x}" y="${y}" width="${w}" height="${h - 4}" rx="3" fill="var(--house-top)" stroke="var(--house)"/>`;
-    const zones = allZones().map(z => {
+    const zones = (pick ? listZones() : allZones()).map(z => {
       const n = counts[z.id] || 0;
-      // A place a mom added is an area, never a point.
-      const area = z.by ? `<circle cx="${z.x}" cy="${z.y}" r="24" fill="var(--lamp)" opacity=".16" stroke="var(--lamp-edge)" stroke-dasharray="3 4"/>` : '';
-      const half = Math.min(z.name.length * 3.6 + 6, 150), lx = Math.min(Math.max(z.x, half), 360 - half), ly = z.y > 250 ? z.y - 20 : z.y + 30;
-      const mine = S.walking && S.walking.zone === z.id;
+      // A place a mom added, or a yard, is an area of about 200 m, never a point.
+      const area = z.by || z.kind === 'point' ? `<circle cx="${z.x}" cy="${z.y}" r="24" fill="var(--lamp)" opacity=".16" stroke="var(--lamp-edge)" stroke-dasharray="3 4"/>` : '';
+      const [lx, ly] = labelPos(z);
+      const mine = pick ? o.sel === z.id : S.walking && S.walking.zone === z.id;
       const glow = n ? `<circle cx="${z.x}" cy="${z.y}" r="34" fill="var(--lamp)" opacity=".45" filter="url(#soft)"/>` : '';
       const ring = mine ? `<circle cx="${z.x}" cy="${z.y}" r="21" fill="none" stroke="var(--pine)" stroke-width="2.5" stroke-dasharray="4 4"/>` : '';
       const dot = n ? `<circle cx="${z.x}" cy="${z.y}" r="13" fill="var(--lamp)" stroke="var(--lamp-edge)"/><text class="count" x="${z.x}" y="${z.y + 4}" text-anchor="middle">${n}</text>`
         : `<circle cx="${z.x}" cy="${z.y}" r="5" fill="var(--muted)" opacity=".5"/>`;
       return `<g>${area}${glow}${ring}${dot}<text x="${lx}" y="${ly}" text-anchor="middle">${esc(z.name)}</text></g>`;
     }).join('');
-    const pin = pick && placeDraft && placeDraft.x != null ? `<circle id="place-pin" cx="${placeDraft.x}" cy="${placeDraft.y}" r="22" fill="var(--lamp)" opacity=".6" stroke="var(--pine)" stroke-width="2" stroke-dasharray="4 4"/>` : '';
-    const total = Object.values(counts).reduce((a, b) => a + b, 0);
-    return `<svg viewBox="0 0 360 290" data-act="map-tap" role="img" aria-label="Схема района: сейчас гуляют ${total} ${plural(total, ['мама', 'мамы', 'мам'])}. Точное место не показывается, только зона.">
+    const pin = o.pin ? `<circle id="${o.pinId}" cx="${o.pin.x}" cy="${o.pin.y}" r="22" fill="var(--lamp)" opacity=".6" stroke="var(--pine)" stroke-width="2" stroke-dasharray="4 4"/><circle cx="${o.pin.x}" cy="${o.pin.y}" r="4" fill="var(--pine)"/>` : '';
+    // Your own walk at a point: others see an area around it, without the point itself.
+    const wp = !pick && S.walking && S.walking.pin;
+    const me = wp ? `<g><circle cx="${wp.x}" cy="${wp.y}" r="24" fill="var(--lamp)" opacity=".16" stroke="var(--lamp-edge)" stroke-dasharray="3 4"/><circle cx="${wp.x}" cy="${wp.y}" r="21" fill="none" stroke="var(--pine)" stroke-width="2.5" stroke-dasharray="4 4"/><circle cx="${wp.x}" cy="${wp.y}" r="13" fill="var(--lamp)" stroke="var(--lamp-edge)"/><text class="count" x="${wp.x}" y="${wp.y + 4}" text-anchor="middle">1</text><text x="${Math.min(Math.max(wp.x, 40), 320)}" y="${wp.y > 250 ? wp.y - 20 : wp.y + 30}" text-anchor="middle">Вы гуляете</text></g>` : '';
+    const total = Object.values(counts).reduce((a, b) => a + b, 0) + (wp ? 1 : 0);
+    const say = pick ? (o.tap === false ? 'Схема района с точкой места встречи.' : 'Схема района: нажмите на место, чтобы выбрать его, или на пустое место, чтобы поставить точку.')
+      : `Схема района: сейчас ${plural(total, ['гуляет', 'гуляют', 'гуляют'])} ${total} ${plural(total, ['мама', 'мамы', 'мам'])}. Точное место не показывается, только зона.`;
+    return `<svg viewBox="0 0 360 290" ${o.tap === false ? '' : 'data-act="map-tap"'} role="img" aria-label="${say}">
       <defs><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter></defs>
       <rect width="360" height="290" fill="var(--ground)"/>
       <path d="M176 0 C214 30 262 34 360 30 V0 Z" fill="var(--water)"/>
@@ -312,7 +334,7 @@
       <rect x="20" y="222" width="130" height="56" rx="10" fill="var(--park)" opacity=".7"/>
       <rect x="40" y="234" width="90" height="32" rx="16" fill="none" stroke="var(--road)" stroke-width="2"/>
       ${house(196, 52, 48, 36)}${house(258, 60, 40, 30)}${house(310, 54, 40, 40)}
-      ${zones}${pin}
+      ${zones}${me}${pin}
     </svg>`;
   };
 
@@ -320,8 +342,8 @@
     const counts = zoneCounts();
     return allZones().map(z => {
       const n = counts[z.id] || 0;
-      const say = n ? `гуляют ${n} ${plural(n, ['мама', 'мамы', 'мам'])}` : 'сейчас никто не гуляет';
-      return `<button class="zone-hit" data-act="zone-open" data-id="${esc(z.id)}" style="left:${(z.x / 3.6).toFixed(2)}%;top:${((z.y + 12) / 2.9).toFixed(2)}%" aria-label="${esc(z.name)}: ${say}. Открыть место" aria-haspopup="dialog"></button>`;
+      const say = n ? `${plural(n, ['гуляет', 'гуляют', 'гуляют'])} ${n} ${plural(n, ['мама', 'мамы', 'мам'])}` : 'сейчас никто не гуляет';
+      return `<button class="zone-hit" data-act="zone-open" data-id="${esc(z.id)}" style="left:clamp(48px,${(z.x / 3.6).toFixed(2)}%,calc(100% - 48px));top:clamp(38px,${((z.y + 12) / 2.9).toFixed(2)}%,calc(100% - 38px))" aria-label="${esc(z.name)}: ${say}. Открыть место" aria-haspopup="dialog"></button>`;
     }).join('');
   };
   const ownPlaces = () => S.places.filter(p => p.by === 'me');
@@ -330,18 +352,24 @@
     ? `<button class="chip add" data-act="place-new" data-back="${back}" aria-haspopup="dialog">+ Своё место</button>`
     : '<p class="hint">Вы добавили три своих места — это максимум. Удалить место можно в его карточке на схеме.</p>';
 
-  const walkItem = w => {
+  // A walk at a point: the point itself is shown only to those who signed up (and the host); others see the detail.
+  const walkItem = (w, preview) => {
     const mine = w.host === 'me', going = S.going.includes(w.id) || mine;
     const people = (w.going || []).filter(id => id !== 'me').map(momById).filter(Boolean);
     const n = people.length + (going ? 1 : 0);
     const action = mine ? '<span class="small muted">Вы организатор</span>'
       : going ? `<button class="btn sm ghost" data-act="go-walk" data-id="${w.id}">Отменить запись</button>`
         : `<button class="btn sm" data-act="go-walk" data-id="${w.id}">Записаться</button>`;
+    const point = !w.pin || w.zone ? ''
+      : preview ? '<p class="small muted">Точку увидят только записавшиеся.</p>'
+        : going ? `<button class="back pin-link" data-act="walk-pin" data-id="${w.id}" aria-haspopup="dialog">${I.near}Показать точку</button>`
+          : '<p class="small muted">Точное место откроется после записи.</p>';
     return `<div class="walk">
       <time>${esc(w.time)}</time>
       <div>
         <h3>${esc(w.title)}</h3>
-        <p>${esc(zoneById(w.zone).name)}, дети ${esc(w.age)}${w.indoor ? ', в помещении' : ''}</p>
+        <p>${esc(placeLabel(w) || 'Место не выбрано')}, дети ${esc(w.age)}${w.indoor ? ', в помещении' : ''}</p>
+        ${point}
         <div class="meta">
           <span class="who"><span class="stack-ava">${people.slice(0, 4).map(m => ava(m.name, m.hue, 'xs')).join('')}${going ? myAva('xs') : ''}</span>${n} ${plural(n, ['идёт', 'идут', 'идут'])}${going && !mine ? ', вы тоже' : ''}</span>
           ${action}
@@ -352,7 +380,7 @@
 
   // Status options: pressed buttons, not radios, so Tab alone walks them.
   const visRows = keys => keys.map(k => `<button class="row link vis ${status() === k ? 'on' : ''}" data-act="set-vis" data-v="${k}" aria-pressed="${status() === k}">
-    <span class="mark" aria-hidden="true"></span><span class="grow"><h3>${VIS[k][0]}</h3><p>${k === 'now' && S.walking ? `Сейчас: ${esc(zoneById(S.walking.zone).name)}, ещё ${walkLeft()} мин.` : VIS[k][1]}</p></span></button>`).join('');
+    <span class="mark" aria-hidden="true"></span><span class="grow"><h3>${VIS[k][0]}</h3><p>${k === 'now' && S.walking ? `Сейчас: ${esc(placeLabel(S.walking))}, ещё ${walkLeft()} мин.` : VIS[k][1]}</p></span></button>`).join('');
   const walkLeft = () => S.walking ? Math.max(1, Math.round((S.walking.until - Date.now()) / 60000)) : 0;
   const statusBtn = () => `<button class="btn sm ghost status-btn ${status() === 'now' ? 'live' : ''}" data-act="status" aria-haspopup="dialog"><span class="sdot ${status()}" aria-hidden="true"></span>${VIS[status()][0]}</button>`;
   // Short navigation hints from the survey's P0: shown until the person hides them.
@@ -744,8 +772,8 @@
       ${S.children.length ? '' : `<div class="group" style="margin-top:24px">${row('child', I.list, 'Когда родился малыш?', 'Укажите месяц и год — так подбор мам будет точнее')}</div>`}
       <h2 class="sec">Разделы</h2>
       <div class="group">
-        <button class="row link ${st === 'now' ? 'live-row' : ''}" data-act="status" aria-haspopup="dialog"><span class="row-ico" aria-hidden="true">${I.eye}</span><span class="grow"><h3>Ваш статус: ${VIS[st][0]}</h3><p>${st === 'now' ? `${esc(zoneById(S.walking.zone).name)}, ещё ${walkLeft()} мин. Нажмите, чтобы закончить или сменить статус.` : VIS[st][1]}</p></span>${chev}</button>
-        ${row('walks', I.walks, 'Прогулки', next ? `Ближайшая: ${esc(dayLabel(next.day).toLowerCase())} в ${esc(next.time)}, ${esc(zoneById(next.zone).name)}` : 'Вы пока никуда не записались')}
+        <button class="row link ${st === 'now' ? 'live-row' : ''}" data-act="status" aria-haspopup="dialog"><span class="row-ico" aria-hidden="true">${I.eye}</span><span class="grow"><h3>Ваш статус: ${VIS[st][0]}</h3><p>${st === 'now' ? `${esc(placeLabel(S.walking))}, ещё ${walkLeft()} мин. Нажмите, чтобы закончить или сменить статус.` : VIS[st][1]}</p></span>${chev}</button>
+        ${row('walks', I.walks, 'Прогулки', next ? `Ближайшая: ${esc(dayLabel(next.day).toLowerCase())} в ${esc(next.time)}, ${esc(placeName(next))}` : 'Вы пока никуда не записались')}
         ${row('chats', I.chats, 'Чаты', chatLine, reqs || unread ? 'unread' : '')}
         ${row('checklist', I.list, 'Первые 30 дней', `Документы и выплаты: сделано ${done} из ${all.length}`)}
         ${row('profile', I.user, 'Профиль', `${S.verified ? 'Подтверждён ' + verifierName(S.verifyBy) : 'Не подтверждён'}. Малыш: ${esc(kidsText())}`)}
@@ -759,7 +787,7 @@
     if (S.momsView === 'scheme') return `<div class="scheme">
       <div class="map" id="zone-map">${mapSvg()}${zoneHits()}</div>
       <div class="live"><button class="${S.walking ? 'on' : ''}" data-act="${S.walking ? 'stop-walk' : 'start-walk'}"><span class="pulse"></span>${S.walking ? 'Закончить прогулку' : 'Гуляю сейчас'}</button></div>
-      <p class="live-note" aria-live="polite">${S.walking ? `Вы гуляете: ${esc(zoneById(S.walking.zone).name)}, ещё ${walkLeft()} мин. Мамы района видят только эту зону.` : 'На схеме только места района, без точек. Точное место не видит никто.'}</p>
+      <p class="live-note" aria-live="polite">${S.walking ? `Вы гуляете: ${esc(placeLabel(S.walking))}, ещё ${walkLeft()} мин. Мамы района видят только ${S.walking.zone ? 'это место' : 'область вокруг точки'}, без адреса.` : 'На схеме места района и области вокруг точек. Точный адрес не видит никто.'}</p>
       <p class="hint map-hint">Нажмите на место — увидите, кто там гуляет. Нажмите на пустое место схемы, чтобы добавить своё.</p>
       <div class="add-row">${addPlaceBtn('map')}</div></div>`;
     return `<div class="group" id="moms-list">${n ? list.map(momRow).join('')
@@ -810,7 +838,7 @@
       mine: ['Вы пока никуда не записались', 'Запишитесь на одну из ближайших прогулок или создайте свою.', '<button class="btn sm" data-act="wtab" data-v="soon">Показать ближайшие</button>'],
       indoor: ['Прогулок в помещении пока нет', 'В фильтре «В тепле» ничего не нашлось.', '<button class="btn sm" data-act="wtab" data-v="soon">Показать все прогулки</button>']
     };
-    const body = list.length ? days.map(d => `<p class="day">${dayLabel(d)}</p><div class="group">${list.filter(w => w.day === d).map(walkItem).join('')}</div>`).join('')
+    const body = list.length ? days.map(d => `<p class="day">${dayLabel(d)}</p><div class="group">${list.filter(w => w.day === d).map(w => walkItem(w)).join('')}</div>`).join('')
       : `<div class="group"><div class="empty"><h3>${empties[tab][0]}</h3><p>${empties[tab][1]}</p>${empties[tab][2]}</div></div>`;
     const mine = allWalks().filter(w => S.going.includes(w.id) || w.host === 'me').sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
     const out = D.walkingNow.filter(w => !S.blocked.includes(w.mom)).length;
@@ -832,20 +860,19 @@
 
   const walkPreview = () => {
     const d = S.walkDraft;
-    const w = { id: 'preview', day: Number(d.day), time: d.time || '—', title: d.title.trim() || 'Прогулка с колясками', zone: d.zone, host: 'me', age: d.age, going: ['me'], indoor: !!d.indoor };
-    return `<p class="day">${esc(dayLabel(w.day))}</p><div class="group">${walkItem(w)}</div>`;
+    const w = { id: 'preview', day: Number(d.day), time: d.time || '—', title: d.title.trim() || 'Прогулка с колясками', zone: d.zone, pin: d.pin, detail: d.detail, host: 'me', age: d.age, going: ['me'], indoor: !!d.indoor };
+    return `<p class="day">${esc(dayLabel(w.day))}</p><div class="group">${walkItem(w, true)}</div>`;
   };
   const refreshPreview = () => { const el = document.getElementById('walk-preview'); if (el && S.walkDraft) el.innerHTML = walkPreview(); };
   V['new'] = () => {
-    if (!S.walkDraft) S.walkDraft = { day: '1', time: defaultTime(), zone: S.lastZone, age: S.kids[0] || D.ages[2], title: '', indoor: false, dirty: false };
+    if (!S.walkDraft) S.walkDraft = { day: '1', time: defaultTime(), ...lastPlace(), age: S.kids[0] || D.ages[2], title: '', indoor: false, dirty: false };
     const d = S.walkDraft;
     return `<div class="scr form has-bar preview"><div class="with-rail"><div class="rail-main">
       <div class="head"><div><h1>Новая прогулка</h1><p>Мамы рядом с детьми выбранного возраста получат приглашение.</p></div></div>
       <div class="field"><label for="nw-title">Название <span class="opt">(необязательно)</span></label><input id="nw-title" class="input" data-draft="title" placeholder="Например, круг вокруг пруда" value="${esc(d.title)}" autocomplete="off"></div>
       ${chipGroup('nw-day', 'Когда', [0, 1, 2, 3].map(x => [String(x), dayLabel(x).split(',')[0]]), v => d.day === v, 'wd-day', true)}
       <div class="field"><label for="nw-time">Время <span class="req" aria-hidden="true">*</span></label><input id="nw-time" type="time" class="input" data-draft="time" value="${esc(d.time)}" aria-required="true"></div>
-      ${chipGroup('nw-zone', 'Где', allZones().map(z => [z.id, z.name]), v => d.zone === v, 'wd-zone', true)}
-      <div class="add-row">${addPlaceBtn('new')}</div>
+      ${placeField('new', d)}
       ${chipGroup('nw-age', 'Для кого', D.ages.map(a => [a, a]), v => d.age === v, 'wd-age', true)}
       <div class="group"><div class="toggle"><span>В помещении<small>Игровая, кафе с детской зоной</small></span><button class="switch" role="switch" aria-checked="${!!d.indoor}" data-act="wd-indoor" aria-label="В помещении"></button></div></div>
       ${d.dirty ? '<p class="hint" style="margin-top:16px">Черновик сохраняется сам. <button class="back" data-act="discard-walk" style="display:inline-flex">Очистить черновик</button></p>' : ''}
@@ -853,7 +880,7 @@
     </div><aside class="rail" aria-label="Предпросмотр приглашения">
       <h2 class="rail-title">Так прогулку увидят мамы</h2>
       <div id="walk-preview">${walkPreview()}</div>
-      <p class="hint">Приглашение получат мамы рядом с детьми выбранного возраста. Точное место обсудите в чате прогулки.</p>
+      <p class="hint">Приглашение получат мамы рядом с детьми выбранного возраста. Детали места обсудите в чате прогулки.</p>
     </aside></div></div>`;
   };
 
@@ -1000,7 +1027,7 @@
       <p class="prose">${esc(m.interests.map((x, i) => i ? x.toLowerCase() : x).join(', '))}.</p>
       ${shared.length ? `<p class="hint">Общее с вами: ${esc(shared.join(', ').toLowerCase())}.</p>` : ''}
       <h2 class="sec">Её прогулки <span>${hers.length ? hers.length : ''}</span></h2>
-      ${hers.length ? `<div class="group">${hers.map(walkItem).join('')}</div>`
+      ${hers.length ? `<div class="group">${hers.map(w => walkItem(w)).join('')}</div>`
         : `<div class="group"><div class="empty"><h3>Пока не записалась на прогулки</h3><p>${rel === 'contact' ? `Позовите ${esc(m.acc)} гулять: она получит приглашение в чат.` : `Предложите ${esc(m.dat)} познакомиться, а потом позовите гулять.`}</p></div></div>`}
       </div></div>
     </div>`;
@@ -1172,13 +1199,12 @@
   const requireValue = input => { const ok = !!input.value.trim(); showErr(input, !ok); if (!ok) { keepErr = true; input.focus(); keepErr = false; } return ok; };
 
   // ---------- sheets ----------
-  const walkSheet = () => {
-    openSheet(`<h2 id="sheet-title">Гуляю сейчас</h2><p>Мамы района увидят зону, где вы гуляете, пока не закончите прогулку. Геопозиция не нужна: зону выберите сами.</p>
-      ${sheetChips('zone', 'Где вы', allZones().map(z => [z.id, z.name]), draft.zone)}
-      <div class="add-row">${addPlaceBtn('walk')}</div>
+  const walkSheet = focusSel => {
+    openSheet(`<h2 id="sheet-title">Гуляю сейчас</h2><p>Мамы района увидят место, где вы гуляете, — областью, без адреса, пока не закончите прогулку. Геопозиция не нужна: место выберите сами.</p>
+      ${placeField('walk', draft)}
       ${sheetChips('min', 'Сколько ещё гуляете', [['30', '30 минут'], ['60', '1 час'], ['120', '2 часа']], draft.min)}
       <div class="field"><label for="walk-note">Что вы делаете <span class="opt">(необязательно)</span></label><input id="walk-note" class="input" placeholder="Например, иду к горке" value="${esc(draft.note || '')}" autocomplete="off"></div>
-      <div class="btns"><button class="btn lamp" data-act="confirm-walk">Начать прогулку</button>${cancelBtn}</div>`);
+      <div class="btns"><button class="btn lamp" data-act="confirm-walk">Начать прогулку</button>${cancelBtn}</div>`, focusSel);
   };
   // A place on the scheme: who walks there now, walk here, show as a list; yours can be deleted, others' reported.
   const zoneSheet = id => {
@@ -1197,7 +1223,7 @@
   let placeDraft = null;
   const placeSheet = () => openSheet(`<h2 id="sheet-title">Новое место</h2>
       <p>Отметьте на схеме, где это примерно, и назовите так, как место знают мамы района. Его увидят все мамы района — областью, без точки.</p>
-      <div class="map pick" id="place-map">${mapSvg(true)}</div>
+      <div class="map pick" id="place-map">${mapSvg({ pick: true, pin: placeDraft.x != null ? { x: placeDraft.x, y: placeDraft.y } : null, pinId: 'place-pin' })}</div>
       <div class="field"><label for="place-name">Название <span class="req" aria-hidden="true">*</span></label>
         <input id="place-name" class="input" maxlength="${PLACE_LEN}" value="${esc(placeDraft.name || '')}" data-enter="place-add" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" aria-required="true" aria-describedby="place-hint place-err">
         <p class="hint" id="place-hint">Например, «Сквер у ДК» или «Площадка у фонтана». До ${PLACE_LEN} символов, без адресов, номеров домов и телефонов.</p>
@@ -1206,21 +1232,90 @@
   const PLACE_ADDR = /(^|[^а-яё])(ул\.|улиц|просп|пр-т|переул|пер\.|шоссе|бульв|б-р|д\.\s*\d|дом\s*\d|кв\.|квартир|подъезд|корп|стр\.\s*\d|строени|этаж)|\d+\s*[а-яё]?\s*[\/,]\s*\d/i;
   const placeBack = id => {
     const back = placeDraft && placeDraft.back; placeDraft = null;
-    if (back === 'walk') { if (id) draft.zone = id; walkSheet(); return; }
-    if (back === 'new' && id) { S.walkDraft.zone = id; S.walkDraft.dirty = true; save(); }
+    if (back === 'pick') { if (id) Object.assign(pick, { zone: id, pin: null }); pickSheet(); return; }
     closeSheet(true); rerender();
   };
+
+  // ---------- «Место встречи»: one picker for «Гуляю сейчас» and «Новая прогулка» ----------
+  // The form keeps one row; the picker holds search, recent places, the scheme, the list of district places and a detail.
+  const DETAIL_LEN = 60;
+  const DETAIL_ERR = 'Без адресов, номеров домов, ссылок и телефонов — так мы бережём безопасность мам. Напишите ориентир: «у главного входа».';
+  const detailBad = t => !!t && (unsafeText(t) || PLACE_ADDR.test(t));
+  const detailErr = (m, focus) => { const input = document.getElementById('pl-detail'), e = document.getElementById('pl-err'); e.textContent = m; e.hidden = false; input.setAttribute('aria-invalid', 'true'); if (focus) input.focus(); };
+  const lastPlace = () => {
+    const r = recentPlaces()[0];
+    return r ? { zone: r.zone, pin: r.pin, detail: r.detail } : { zone: zoneById(S.lastZone || 'park').id, pin: null, detail: '' };
+  };
+  const recentPlaces = () => S.recentPlaces.filter(r => r.pin || allZones().some(z => z.id === r.zone)).slice(0, 3);
+  const rememberPlace = o => {
+    const r = { zone: o.zone || null, pin: o.pin || null, detail: o.detail || '' };
+    S.recentPlaces = [r].concat(S.recentPlaces.filter(x => placeLabel(x) !== placeLabel(r) || JSON.stringify(x.pin) !== JSON.stringify(r.pin))).slice(0, 5);
+    if (r.zone) S.lastZone = r.zone;
+  };
+  const placeField = (f, o, eid = f === 'new' ? 'nw-place-err' : 'walk-place-err') => `<div class="field"><div class="group"><button class="row link pick-row" data-act="pick-place" data-for="${f}" aria-haspopup="dialog" aria-describedby="${eid}">
+      <span class="row-ico" aria-hidden="true">${I.near}</span><span class="grow"><h3>Место встречи <span class="req" aria-hidden="true">*</span></h3><p>${esc(placeLabel(o) || 'Выберите на схеме или в списке мест района')}</p></span>${chev}</button></div>
+      <p class="err" id="${eid}" role="alert" hidden>Выберите место встречи — на схеме или в списке мест района.</p></div>`;
+  let pick = null;
+  const pickSel = () => `<b>Выбрано:</b> ${esc(placeName(pick) || 'пока ничего')}`;
+  const pickName = () => !pick.pin ? '' : ownPlaces().length < PLACES_MAX
+    ? '<button class="btn sm ghost" data-act="pl-name" aria-haspopup="dialog">Назвать и добавить в места района</button>'
+    : '<p class="hint">Вы добавили три своих места — это максимум. Точку можно оставить без названия.</p>';
+  const pickSheet = () => {
+    const rec = recentPlaces();
+    openSheet(`<h2 id="sheet-title" tabindex="-1">Место встречи</h2><p>Выберите место района или поставьте точку на схеме. Мамы увидят место областью, без адреса; детали — в чате.</p>
+      <div class="field"><label for="pl-q">Поиск места</label><div class="search-box">${I.search}<input id="pl-q" class="input" type="search" enterkeyhint="search" placeholder="Парк, сквер, площадка" value="${esc(pick.q || '')}" autocomplete="off"></div></div>
+      ${rec.length ? `<div class="field"><span class="lbl" id="pl-recent-lbl">Недавние</span><div class="chips" id="pl-recent" role="group" aria-labelledby="pl-recent-lbl">${rec.map((r, i) => `<button class="chip" data-act="pl-recent" data-i="${i}">${esc(placeLabel(r))}</button>`).join('')}</div></div>` : ''}
+      <div class="map pick" id="pl-map">${mapSvg({ pick: true, sel: pick.zone, pin: pick.pin, pinId: 'pl-pin' })}</div>
+      <p class="hint map-hint">Нажмите на место, чтобы выбрать его, или на пустое место — например, у вашего двора, — чтобы поставить точку.</p>
+      <div class="field"><span class="lbl" id="pl-list-lbl">Места района</span>
+      <div class="group" id="pl-list" role="group" aria-labelledby="pl-list-lbl">${listZones().map(z => { const on = pick.zone === z.id;
+        return `<button class="row link vis pl-row ${on ? 'on' : ''}" data-act="pl-pick" data-id="${esc(z.id)}" data-key="${esc(ikey(z.name + ' ' + (z.kind || '')))}" aria-pressed="${on}"><span class="mark" aria-hidden="true"></span><span class="grow"><h3>${esc(z.name)}</h3>${placeKind(z) ? `<p>${esc(placeKind(z))}</p>` : ''}</span></button>`; }).join('')}</div></div>
+      <p class="hint" id="pl-none" hidden>Такого места в списке нет. Поставьте точку на схеме — например, у вашего двора.</p>
+      <p class="pl-sel" id="pl-sel" aria-live="polite">${pickSel()}</p>
+      <div id="pl-name-row">${pickName()}</div>
+      <div class="field"><label for="pl-detail">Уточнение <span class="opt">(необязательно)</span></label>
+        <input id="pl-detail" class="input" maxlength="${DETAIL_LEN}" value="${esc(pick.detail || '')}" data-enter="pl-done" autocomplete="off" enterkeyhint="done" aria-describedby="pl-detail-hint pl-err">
+        <p class="hint" id="pl-detail-hint">Ориентир, например «у главного входа» или «у синей лавочки». До ${DETAIL_LEN} символов, без адресов и телефонов.</p>
+        <p class="err" id="pl-err" role="alert" hidden></p></div>
+      <div class="btns"><button class="btn" data-act="pl-done">Выбрать место</button><button class="btn ghost" data-act="pl-cancel">Отменить</button></div>`, '#sheet-title');
+    if (pick.q) filterPlaces(pick.q);
+  };
+  const filterPlaces = q => {
+    const nq = ikey(q); let last = null, shown = 0;
+    document.querySelectorAll('#pl-list .pl-row').forEach(r => {
+      const on = !nq || r.dataset.key.includes(nq);
+      r.hidden = !on; r.classList.remove('last-shown'); if (on) { last = r; shown++; }
+    });
+    if (last) last.classList.add('last-shown');
+    document.getElementById('pl-list').hidden = !shown;
+    document.getElementById('pl-none').hidden = shown > 0;
+  };
+  // Update the picker in place: the sheet keeps its scroll and focus.
+  const pickRefresh = () => {
+    const map = document.getElementById('pl-map'); if (!map) return;
+    map.innerHTML = mapSvg({ pick: true, sel: pick.zone, pin: pick.pin, pinId: 'pl-pin' });
+    document.querySelectorAll('#pl-list .pl-row').forEach(b => { const on = b.dataset.id === pick.zone; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    document.getElementById('pl-sel').innerHTML = pickSel();
+    document.getElementById('pl-name-row').innerHTML = pickName();
+    document.getElementById('pl-err').hidden = true; document.getElementById('pl-detail').removeAttribute('aria-invalid');
+  };
+  const pickKeep = () => { pick.detail = document.getElementById('pl-detail').value; pick.q = document.getElementById('pl-q').value; };
+  const pickBack = () => { const f = pick.for; pick = null; if (f === 'walk') walkSheet('[data-act="pick-place"]'); else closeSheet(); };
   const statusSheet = () => openSheet(`<h2 id="sheet-title">Как вас видят</h2><p>Точный адрес не видит никто. Статус можно поменять в любой момент.</p>
       <div class="group vis-list" role="group" aria-labelledby="sheet-title">${visRows(['now', 'plan', 'hidden'])}</div>
       <div class="btns">${S.walking ? '<button class="btn ghost" data-act="stop-walk">Закончить прогулку</button>' : ''}<button class="btn ghost" data-act="close-sheet">Закрыть</button></div>`);
   const fChips = (k, label, items) => `<div class="field"><span class="lbl" id="f-${k}-lbl">${label}</span><div class="chips" role="group" aria-labelledby="f-${k}-lbl">${items.map(([v, l]) => {
     const on = S.filters[k].includes(v); return `<button class="chip ${on ? 'on' : ''}" data-act="f-toggle" data-k="${k}" data-v="${esc(v)}" aria-pressed="${on}">${esc(l)}</button>`; }).join('')}</div></div>`;
+  // The place filter is set on the scheme («Показать списком» on a place); here it is only shown and cleared.
+  const fZone = () => { const z = S.filters.zones; return `<span class="lbl" id="f-zones-lbl">Место прогулки</span>${z.length
+    ? `<div class="pick-line"><span class="grow">${esc(z.map(id => zoneById(id).name).join(', '))}</span><button class="btn sm ghost" data-act="f-zone-clear">Сбросить место</button></div>`
+    : '<p class="hint">Место выбирается на схеме района: откройте место и нажмите «Показать списком».</p>'}`; };
   const showLabel = () => { const n = momsFiltered().length; return n ? `Показать ${n} ${plural(n, ['маму', 'мамы', 'мам'])}` : 'Закрыть фильтры'; };
   const filterSheet = () => openSheet(`<h2 id="sheet-title">Фильтры</h2><p>Без фильтров видно всех мам вашего района.</p>
       ${S.district ? `<div class="field"><span class="lbl" id="f-area-lbl">Район</span><div class="chips" role="group" aria-labelledby="f-area-lbl">${[[false, `Только «${S.area}»`], [true, 'И соседние районы']].map(([v, l]) => `<button class="chip ${S.filters.wide === v ? 'on' : ''}" data-act="f-wide" data-v="${v ? 1 : 0}" aria-pressed="${S.filters.wide === v}">${esc(l)}</button>`).join('')}</div></div>` : ''}
       ${fChips('ages', 'Возраст ребёнка', D.ages.map(a => [a, S.kids.includes(a) ? `${a}, как у вас` : a]))}
       ${fChips('interests', 'Интересы', D.interests.map(a => [a, a]))}
-      ${fChips('zones', 'Место прогулки', allZones().map(z => [z.id, z.name]))}
+      <div class="field" id="f-zone">${fZone()}</div>
       ${fChips('times', 'Время прогулки', D.times.map(t => [t, t]))}
       <div class="btns"><button class="btn" data-act="close-sheet" id="f-show">${showLabel()}</button><button class="btn ghost" data-act="f-reset">Сбросить фильтры</button></div>`);
   const INTRO = [
@@ -1418,20 +1513,53 @@
     // Places: open one, add one (from the scheme, «Где вы» or a new walk), delete yours, report someone else's.
     'zone-open': el => zoneSheet(el.dataset.id),
     'zone-walk': el => {
-      const id = el.dataset.id;
-      if (S.walking) { S.walking.zone = id; S.lastZone = id; save(); closeSheet(true); rerender(); toast(`Теперь мамы видят: ${zoneById(id).name}`); return; }
-      draft = { zone: id, min: '60', note: '' }; walkSheet();
+      const z = zoneById(el.dataset.id);
+      // A yard is a point, not a place of the map: walking there puts your point on it.
+      const o = z.kind === 'point' ? { zone: null, pin: { x: z.x, y: z.y }, detail: '' } : { zone: z.id, pin: null, detail: '' };
+      if (S.walking) { Object.assign(S.walking, o); rememberPlace(o); save(); closeSheet(true); rerender(); toast(`Теперь мамы видят: ${placeName(o)}`); return; }
+      draft = { ...o, min: '60', note: '' }; walkSheet();
     },
     'zone-list': el => { S.filters.zones = [el.dataset.id]; S.momsView = 'list'; save(); closeSheet(true); rerender(); },
     'map-tap': (el, e) => {
       const r = el.getBoundingClientRect(), x = Math.round((e.clientX - r.left) / r.width * 360), y = Math.round((e.clientY - r.top) / r.height * 290);
       if (el.closest('#place-map')) { placeDraft.name = document.getElementById('place-name').value; placeDraft.x = x; placeDraft.y = y; placeSheet(); return; }
+      if (el.closest('#pl-map')) {
+        // A tap near a place (its mark or its name) picks it; anywhere else puts a point.
+        const near = listZones().map(z => { const [lx, ly] = labelPos(z); return [z, Math.min(Math.hypot(z.x - x, z.y - y), Math.hypot(lx - x, ly - y))]; })
+          .filter(([, d]) => d < 28).sort((a, b) => a[1] - b[1])[0];
+        Object.assign(pick, near ? { zone: near[0].id, pin: null } : { zone: null, pin: { x, y } }); pickRefresh(); return;
+      }
       if (ownPlaces().length >= PLACES_MAX) { toast('Вы добавили три своих места — это максимум. Удалите одно в его карточке на схеме.'); return; }
       placeDraft = { back: 'map', x, y, name: '' }; placeSheet();
     },
-    'place-new': el => {
-      if (el.dataset.back === 'walk') { const note = document.getElementById('walk-note'); if (note) draft.note = note.value; }
-      placeDraft = { back: el.dataset.back, x: null, y: null, name: '' }; placeSheet();
+    'place-new': el => { placeDraft = { back: el.dataset.back, x: null, y: null, name: '' }; placeSheet(); },
+    // «Место встречи»: open the picker from «Гуляю сейчас» or the new walk form, pick, name a point, check, return.
+    'pick-place': el => {
+      const f = el.dataset.for;
+      if (f === 'walk') { const note = document.getElementById('walk-note'); if (note) draft.note = note.value; }
+      const o = f === 'walk' ? draft : S.walkDraft;
+      pick = { for: f, zone: o.zone || null, pin: o.pin || null, detail: o.detail || '', q: '' }; pickSheet();
+    },
+    'pl-pick': el => { Object.assign(pick, { zone: el.dataset.id, pin: null }); pickRefresh(); },
+    'pl-recent': el => {
+      const r = recentPlaces()[+el.dataset.i]; if (!r) return;
+      Object.assign(pick, { zone: r.zone, pin: r.pin, detail: r.detail }); document.getElementById('pl-detail').value = r.detail || ''; pickRefresh();
+    },
+    'pl-name': () => { pickKeep(); placeDraft = { back: 'pick', x: pick.pin.x, y: pick.pin.y, name: '' }; placeSheet(); },
+    'pl-cancel': () => pickBack(),
+    'pl-done': () => {
+      const detail = document.getElementById('pl-detail').value.trim().replace(/\s+/g, ' ');
+      if (!pick.zone && !pick.pin) { detailErr('Выберите место в списке или поставьте точку на схеме.', true); return; }
+      if (detailBad(detail)) { detailErr(DETAIL_ERR, true); return; }
+      const o = { zone: pick.zone || null, pin: pick.pin || null, detail }, f = pick.for; pick = null;
+      if (f === 'walk') { Object.assign(draft, o); walkSheet('[data-act="pick-place"]'); return; }
+      Object.assign(S.walkDraft, o, { dirty: true }); save(); closeSheet(true); rerender('[data-act="pick-place"][data-for="new"]');
+    },
+    'walk-pin': el => {
+      const w = allWalks().find(x => x.id === el.dataset.id); if (!w || !w.pin) return;
+      openSheet(`<h2 id="sheet-title">Место встречи</h2><p><b>${esc(placeLabel(w))}</b>. Точку видят только мамы, которые записались на прогулку. Не пересылайте её другим.</p>
+        <div class="map pick" id="walk-pin">${mapSvg({ pick: true, pin: w.pin, pinId: 'walk-pin-dot', tap: false })}</div>
+        <div class="btns"><button class="btn ghost" data-act="close-sheet">Закрыть</button></div>`);
     },
     'place-cancel': () => placeBack(null),
     'place-add': () => {
@@ -1466,11 +1594,11 @@
       S.hiddenPlaces = S.hiddenPlaces.concat(id); S.filters.zones = S.filters.zones.filter(z => z !== id); save();
       closeSheet(true); rerender(); toast('Спасибо. Место скрыто у вас, модератор его проверит.');
     },
-    'start-walk': () => { draft = { zone: S.lastZone || 'park', min: '60', note: '' }; walkSheet(); },
+    'start-walk': () => { draft = { ...lastPlace(), min: '60', note: '' }; walkSheet(); },
     'status': () => statusSheet(),
     'set-vis': el => {
       const v = el.dataset.v;
-      if (v === 'now') { if (!S.walking) { draft = { zone: S.lastZone || 'park', min: '60', note: '' }; walkSheet(); } return; }
+      if (v === 'now') { if (!S.walking) { draft = { ...lastPlace(), min: '60', note: '' }; walkSheet(); } return; }
       const was = !!S.walking;
       if (S.walking) { S.walking = null; if (S.answered) S.meetAsk = 'anya'; }
       S.visibility = v; save();
@@ -1485,6 +1613,12 @@
       f[k] = f[k].includes(v) ? f[k].filter(x => x !== v) : f[k].concat(v); save();
       el.classList.toggle('on', f[k].includes(v)); el.setAttribute('aria-pressed', f[k].includes(v));
       document.getElementById('f-show').textContent = showLabel(); refreshMoms();
+    },
+    'f-zone-clear': () => {
+      S.filters.zones = []; save();
+      document.getElementById('f-zone').innerHTML = fZone();
+      document.getElementById('f-show').textContent = showLabel(); refreshMoms();
+      document.getElementById('f-show').focus();
     },
     'f-wide': el => {
       S.filters.wide = el.dataset.v === '1'; save();
@@ -1502,6 +1636,7 @@
       if (sheetRoot.innerHTML) {
         sheetRoot.querySelectorAll('[data-act="f-toggle"]').forEach(c => { c.classList.remove('on'); c.setAttribute('aria-pressed', 'false'); });
         sheetRoot.querySelectorAll('[data-act="f-wide"]').forEach(c => { const on = c.dataset.v === '0'; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
+        const fz = document.getElementById('f-zone'); if (fz) fz.innerHTML = fZone();
         document.getElementById('f-show').textContent = showLabel();
       }
       refreshMoms();
@@ -1539,13 +1674,13 @@
     },
     'confirm-walk': () => {
       draft.note = document.getElementById('walk-note').value;
-      S.walking = { zone: draft.zone, until: Date.now() + Number(draft.min) * 60000, note: draft.note };
-      S.lastZone = draft.zone; S.answered = false; save(); closeSheet(true); render();
+      S.walking = { zone: draft.zone || null, pin: draft.pin || null, detail: draft.detail || '', until: Date.now() + Number(draft.min) * 60000, note: draft.note };
+      rememberPlace(S.walking); S.answered = false; save(); closeSheet(true); render();
       (document.querySelector('.live button') || document.querySelector('[data-act="status"]'))?.focus();
-      toast(`Прогулка началась. Мамы района видят зону «${zoneById(draft.zone).name}».`);
+      toast(`Прогулка началась. Мамы района видят ${S.walking.zone ? `место «${placeName(S.walking)}»` : 'область вокруг вашей точки, без адреса'}.`);
       later(4500, () => {
         if (!S.walking || S.blocked.includes('anya')) return;
-        addMsg('anya', 'anya', `Я тоже на улице! ${zoneById(S.walking.zone).name}, подойду минут через десять?`);
+        addMsg('anya', 'anya', S.walking.zone ? `Я тоже на улице! ${placeName(S.walking)}, подойду минут через десять?` : 'Я тоже на улице, кажется, недалеко от вас! Подойду минут через десять?');
         S.unread.anya = (S.unread.anya || 0) + 1; S.answered = true; save();
         if (['home', 'moms'].includes(current) && !sheetRoot.innerHTML) render();
         toast('Аня откликнулась на вашу прогулку', { to: 'chat-anya', label: 'Ответить' });
@@ -1602,7 +1737,6 @@
       document.querySelector(`[data-act="go-walk"][data-id="${id}"]`)?.focus({ preventScroll: true });
     },
     'wd-day': el => setWalkDraft('day', el.dataset.v, el),
-    'wd-zone': el => setWalkDraft('zone', el.dataset.v, el),
     'wd-age': el => setWalkDraft('age', el.dataset.v, el),
     'wd-indoor': el => { S.walkDraft.indoor = !S.walkDraft.indoor; S.walkDraft.dirty = true; el.setAttribute('aria-checked', S.walkDraft.indoor); save(); refreshPreview(); },
     'discard-walk': () => { S.walkDraft = null; save(); render(); toast('Черновик очищен'); },
@@ -1610,8 +1744,9 @@
       const d = S.walkDraft, time = document.getElementById('nw-time');
       d.title = document.getElementById('nw-title').value; d.time = time.value;
       if (!d.time) { time.focus(); toast('Укажите время прогулки, чтобы мамы знали, когда выходить.'); return; }
-      const w = { id: 'm' + Date.now(), day: Number(d.day), time: d.time, title: d.title.trim() || 'Прогулка с колясками', zone: d.zone, host: 'me', age: d.age, going: ['me'], indoor: !!d.indoor };
-      S.myWalks.push(w); S.going.push(w.id); S.walkTab = 'mine'; S.lastZone = d.zone; S.walkDraft = null; save();
+      if (!d.zone && !d.pin) { document.getElementById('nw-place-err').hidden = false; document.querySelector('[data-act="pick-place"][data-for="new"]').focus(); return; }
+      const w = { id: 'm' + Date.now(), day: Number(d.day), time: d.time, title: d.title.trim() || 'Прогулка с колясками', zone: d.zone || null, pin: d.pin || null, detail: d.detail || '', host: 'me', age: d.age, going: ['me'], indoor: !!d.indoor };
+      S.myWalks.push(w); S.going.push(w.id); S.walkTab = 'mine'; rememberPlace(w); S.walkDraft = null; save();
       go('walks');
       toast(`Прогулка создана. Мамы с детьми ${w.age} получат приглашение.`);
     },
@@ -1736,6 +1871,8 @@
       if (!S.onboarded) { setDistrict(t.value); save(); }
     }
     if (t.id === 'district-q') filterDistricts(t.value);
+    if (t.id === 'pl-q' && pick) { pick.q = t.value; filterPlaces(t.value); }
+    if (t.id === 'pl-detail') { document.getElementById('pl-err').hidden = true; t.removeAttribute('aria-invalid'); }
     if (t.id === 'place-name') { const e = document.getElementById('place-err'); if (e) e.hidden = true; t.removeAttribute('aria-invalid'); }
     if (t.id === 'name') { S.name = t.value; save(); }
     if (t.dataset.chat) { S.msgDraft[t.dataset.chat] = t.value; save(); }
@@ -1744,6 +1881,7 @@
   document.addEventListener('focusout', e => {
     const t = e.target;
     if (t.id === 'phone') { if (!validPhone(t.value)) fieldErr(t, PHONE_ERR, false); }
+    else if (t.id === 'pl-detail') { if (detailBad(t.value.trim())) detailErr(DETAIL_ERR, false); }
     else if (t.dataset && t.dataset.req && !t.value.trim()) showErr(t, true);
   });
   document.addEventListener('focusin', e => { const t = e.target; if (!keepErr && t.dataset && t.dataset.req && t.getAttribute('aria-invalid') === 'true') showErr(t, false); });
