@@ -1,0 +1,13 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API (записанный пример формата ответа для теста)",
+  "elements": [
+    { "type": "node", "id": 1, "lat": 51.7, "lon": 39.2, "tags": { "name": "Берёзовая Роща", "place": "suburb" } },
+    { "type": "node", "id": 2, "lat": 51.7, "lon": 39.2, "tags": { "name": " Северный ", "place": "quarter" } },
+    { "type": "node", "id": 3, "lat": 51.7, "lon": 39.2, "tags": { "name": "Березовая роща", "place": "neighbourhood" } },
+    { "type": "node", "id": 4, "lat": 51.7, "lon": 39.2, "tags": { "place": "neighbourhood" } },
+    { "type": "node", "id": 5, "lat": 51.7, "lon": 39.2, "tags": { "name": "Подклетное", "place": "village" } },
+    { "type": "way", "id": 6, "tags": { "name": "Песчанка", "place": "suburb" } },
+    { "type": "node", "id": 7, "lat": 51.7, "lon": 39.2, "tags": { "name": "Отрожка", "place": "suburb", "name:ru": "Отрожка" } }
+  ]
+}

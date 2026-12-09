@@ -1,0 +1,81 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import type { SQL } from 'bun';
+import { createApp } from '../src/app';
+import { migrate } from '../src/migrate';
+import { seedPlaces } from '../src/seed';
+import { freshDb } from './helpers';
+
+let sql: SQL;
+let app: ReturnType<typeof createApp>;
+const get = (path: string, init?: RequestInit) => app.fetch(new Request(`http://localhost${path}`, init));
+
+beforeAll(async () => {
+  sql = await freshDb('mr_test_api');
+  await migrate(sql);
+  await seedPlaces(sql);
+  app = createApp({ sql });
+});
+afterAll(async () => { await sql.close(); });
+
+describe('API', () => {
+  test('health answers ok', async () => {
+    const res = await get('/api/health');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+  });
+
+  test('cities come with their districts in one answer', async () => {
+    const res = await get('/api/cities');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('application/json');
+    const { cities } = await res.json();
+    expect(cities).toHaveLength(110);
+    const voronezh = cities.find((c: { id: string }) => c.id === 'voronezh');
+    expect(voronezh).toMatchObject({ name: 'Воронеж', region: 'Воронежская область', lat: 51.67, lon: 39.18 });
+    expect(voronezh.districts).toHaveLength(6);
+    expect(voronezh.districts).toContainEqual({ id: 'voronezh/sovetskiy', name: 'Советский район', kind: 'official' });
+    expect(cities.find((c: { id: string }) => c.id === 'tula').districts).toEqual([]);
+    expect(cities.find((c: { id: string }) => c.id === 'moskva').districts).toHaveLength(127);
+  });
+
+  test('unknown API path is a JSON 404', async () => {
+    const res = await get('/api/nope');
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'not_found' });
+  });
+
+  test('writing to the city list is not allowed', async () => {
+    const res = await get('/api/cities', { method: 'POST', body: '{}' });
+    expect(res.status).toBe(405);
+    expect(res.headers.get('allow')).toBe('GET');
+  });
+
+  test('a database failure answers 500 without details', async () => {
+    const broken = createApp({ sql: (() => { throw new Error('connection refused to db.internal:5432'); }) as unknown as SQL });
+    const res = await broken.fetch(new Request('http://localhost/api/cities'));
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe('{"error":"server_error"}');
+  });
+});
+
+describe('prototype files', () => {
+  test('the prototype page is served with its security policy', async () => {
+    const res = await get('/');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/html');
+    expect(res.headers.get('content-security-policy')).toContain("script-src 'self'");
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(await res.text()).toContain('js/places.js');
+  });
+
+  test('scripts and styles are served', async () => {
+    expect((await get('/js/places.js')).status).toBe(200);
+    expect((await get('/css/styles.css')).headers.get('content-type')).toContain('text/css');
+  });
+
+  for (const path of ['/.git/config', '/server/src/app.ts', '/js/../server/src/app.ts', '/js/%2e%2e/.git/config', '/js/..%2f.git/config', '/README.md', '/js/missing.js', '/css/']) {
+    test(`does not serve ${path}`, async () => {
+      expect((await get(path)).status).toBe(404);
+    });
+  }
+});

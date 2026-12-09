@@ -68,7 +68,7 @@
 
   // ---------- state ----------
   const fresh = () => ({
-    onboarded: false, city: null, area: '', kids: [], name: '', interests: [], times: [], verified: false,
+    onboarded: false, city: null, area: '', district: null, kids: [], name: '', interests: [], times: [], verified: false,
     // Регистрация: вход, согласие и подтверждение до анкеты. Ребёнок — месяц и год рождения, другим мамам виден только диапазон.
     phone: '', signedIn: false, consentAt: '', verifiedAt: '', children: [], pending: {},
     walking: null, answered: false, joined: [], going: ['w2'], myWalks: [], done: {},
@@ -87,6 +87,16 @@
   const syncKids = () => { if (S.children.length) S.kids = [...new Set(S.children.map(c => rangeOf(ageMonths(c))))]; };
   const kidsText = () => S.children.length ? S.children.map(kidAgeText).join(' и ') : S.kids.join(', ');
   const verifierName = id => (D.verifiers.find(v => v.id === id) || D.verifiers[0]).via;
+  // Район — только из списка города. district: id района, '' — весь город, null — ещё не выбран.
+  const WHOLE = 'Весь город';
+  const cityRec = c => c ? D.cities.find(x => (c.id && x.id === c.id) || x.name === c.name) : null;
+  const districtsOf = c => {
+    const list = (cityRec(c) || {}).districts || [];
+    return list.slice().sort((a, b) => (a.kind === 'local') - (b.kind === 'local') || a.name.localeCompare(b.name, 'ru'));
+  };
+  const cityRef = c => ({ id: c.id, name: c.name, region: c.region, lat: c.lat, lon: c.lon });
+  const placeText = () => S.district ? `${S.area}, ${cityName()}` : `${cityName()}, весь город`;
+  const areaIn = () => S.district ? `в районе «${S.area}»` : `в городе ${cityName()}`;
   let S = fresh();
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -103,6 +113,15 @@
       if (saved.onboarded && !('signedIn' in saved)) Object.assign(S, { signedIn: true, verified: true, consentAt: today(), verifiedAt: today() });
       if (S.verifyBy === 'video' || (S.verified && !S.verifyBy)) S.verifyBy = 'gos';
       if (!Array.isArray(saved.children)) S.children = [];
+      // Older saves: the city kept every field, the district was free text. Text that names a district in the list
+      // becomes it; in a city without a list it becomes the whole city; anything else is asked again from the list.
+      if (S.city && !S.city.custom && cityRec(S.city)) S.city = cityRef(cityRec(S.city));
+      if (!('district' in saved) && S.area) {
+        const hit = districtsOf(S.city).find(d => [d.name, d.name.replace(/ район$/, '')].some(n => norm(n) === norm(S.area)));
+        if (hit) Object.assign(S, { district: hit.id, area: hit.name });
+        else if (!districtsOf(S.city).length) Object.assign(S, { district: '', area: WHOLE });
+        else Object.assign(S, { district: null, area: '' });
+      }
     }
   } catch (e) { /* storage blocked: start fresh */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
@@ -183,7 +202,7 @@
     if (S.onboarded) return;
     const born = now(); born.setDate(1); born.setMonth(born.getMonth() - 8);
     Object.assign(S, { onboarded: true, signedIn: true, consentAt: today(), verified: true, verifyBy: 'gos', verifiedAt: today(), introSeen: true,
-      city: D.cities.find(c => c.name === 'Екатеринбург'), area: 'Академический', children: [{ m: born.getMonth() + 1, y: born.getFullYear() }],
+      city: cityRef(D.cities.find(c => c.name === 'Екатеринбург')), district: 'ekaterinburg/akademicheskiy', area: 'Академический район', children: [{ m: born.getMonth() + 1, y: born.getFullYear() }],
       name: 'Ирина', interests: ['Долгие прогулки', 'Кофе с собой'], times: ['Днём'] });
     syncKids(); save();
     toast('Заполнили демо-профиль, чтобы показать экран');
@@ -284,13 +303,6 @@
     </svg>`;
   };
 
-  // Inline edit of the district: display and input share one grid cell, so nothing moves.
-  const areaEditor = () => `<p class="hint" id="where-lbl" style="font-size:var(--fs-meta)">Район или ЖК</p>
-    <div class="where" id="where">
-      <button data-act="edit-area" aria-describedby="where-lbl">${I.near}<span><b>${esc(S.area)}</b>, ${esc(cityName())}</span><span class="edit">Изменить</span></button>
-      <input class="input" id="where-input" data-off aria-labelledby="where-lbl" value="${esc(S.area)}" autocomplete="off" tabindex="-1">
-    </div>`;
-
   const walkItem = w => {
     const mine = w.host === 'me', going = S.going.includes(w.id) || mine;
     const people = (w.going || []).filter(id => id !== 'me').map(momById).filter(Boolean);
@@ -356,7 +368,7 @@
   const cityList = q => {
     const nq = norm(q);
     if (!nq) {
-      const pop = D.popular.map(n => D.cities.find(c => c.name === n));
+      const pop = D.popular.map(n => D.cities.find(c => c.name === n)).filter(Boolean);
       const rest = D.cities.slice().sort((a, b) => a.name.localeCompare(b.name, 'ru'));
       return `<h2 class="sec">Популярные</h2><div class="group multi">${pop.map(cityRow).join('')}</div>
         <h2 class="sec">Все города <span>${D.cities.length}</span></h2><div class="group multi">${rest.map(cityRow).join('')}</div>
@@ -519,17 +531,48 @@
     <div id="city-list">${cityList('')}</div>
     ${bar(S.onboarded ? 'profile' : 'verify', S.onboarded ? 'Отменить' : 'Назад', '')}`, 'picker');
 
-  V.area = () => wizard(3, `
+  // Район — выбор из списка города. Длинный список (Москва) — с поиском. «Весь город» — всегда последним: не тупик.
+  const districtRow = (d, on, hint) => `<label class="row vis pick"><input type="radio" name="district" value="${esc(d.id)}"${d.id ? '' : ' id="district-all"'}${on ? ' checked' : ''}>
+    <span class="mark" aria-hidden="true"></span><span class="grow"><h3>${esc(d.name)}</h3>${hint ? `<p>${hint}</p>` : ''}</span></label>`;
+  const setDistrict = id => {
+    const d = districtsOf(S.city).find(x => x.id === id);
+    Object.assign(S, d ? { district: d.id, area: d.name } : { district: '', area: WHOLE });
+  };
+  const filterDistricts = q => {
+    const nq = norm(q); let last = null, shown = 0;
+    document.querySelectorAll('#district-list label').forEach(l => {
+      const on = !nq || norm(l.querySelector('h3').textContent).includes(nq);
+      l.hidden = !on; l.classList.remove('last-shown'); if (on) { last = l; shown++; }
+    });
+    if (last) last.classList.add('last-shown');
+    document.getElementById('district-list').hidden = !shown;
+    document.getElementById('district-none').hidden = shown > 0;
+  };
+  V.area = () => {
+    const list = districtsOf(S.city), forced = S.onboarded && !S.area;
+    const wholeOn = S.district === '' || (!list.length && S.district == null);
+    const osm = list.some(d => d.kind === 'local');
+    return wizard(3, `
     ${S.onboarded ? '' : steps(3)}
-    <div class="head"><div><h1>Ваш район или ЖК</h1><p>${esc(cityName())}. Так мы найдём мам, которые гуляют там же, где вы.</p></div></div>
-    <div class="field"><label for="area">Район, ЖК или микрорайон <span class="req" aria-hidden="true">*</span></label>
-      <input id="area" class="input" data-req="area-err" placeholder="Например, ЖК «Северный» или Заречье" value="${esc(S.area)}" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" aria-required="true" aria-describedby="area-err">
-      <p class="err" id="area-err" hidden>Напишите район или ЖК, чтобы мы нашли мам рядом.</p></div>
+    <div class="head"><div><h1>Ваш район</h1><p>${esc(cityName())}. Так мы найдём мам, которые гуляют там же, где вы.</p></div></div>
+    ${forced ? `<div class="note" id="area-why">${I.info}<div class="grow">Теперь район выбирается из списка — так мамы одного района точно находят друг друга. Выберите свой.</div></div>` : ''}
+    ${list.length > 12 ? `<div class="field"><label for="district-q">Поиск по району</label>
+      <input class="input" id="district-q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Например, ${esc(list[0].name)}"></div>` : ''}
+    <fieldset class="field" id="district-field" aria-describedby="district-err">
+      <legend class="lbl">Район <span class="req" aria-hidden="true">*</span></legend>
+      <p class="err" id="district-err" role="alert" hidden>Выберите район из списка — или «Весь город», если вашего района в нём нет.</p>
+      ${list.length ? `<div class="group multi" id="district-list">${list.map(d => districtRow(d, d.id === S.district)).join('')}</div>
+      <div class="empty-inline" id="district-none" hidden><p class="hint">Такого района нет в списке. Проверьте написание или выберите «Весь город» — мы покажем мам всего города.</p>
+        <button class="btn sm ghost" data-act="district-clear">Очистить поиск</button></div>` : ''}
+      <div class="group" style="margin-top:12px">${districtRow({ id: '', name: WHOLE }, wholeOn, list.length ? 'Моего района нет в списке — покажем мам всего города' : 'Районов этого города в нашем списке пока нет — покажем мам всего города')}</div>
+      ${osm ? '<p class="hint osm-note">Микрорайоны и ЖК: © участники OpenStreetMap</p>' : ''}
+    </fieldset>
     <div class="note">${I.lock}<div class="grow">Мы не спрашиваем адрес. Другие мамы видят только район, а во время прогулки — примерную зону: двор, парк или набережную.</div></div>
     ${S.onboarded ? '' : `<div class="field"><span class="lbl" id="vis-lbl">Как вас видят другие мамы</span>
       <div class="group vis-list" role="group" aria-labelledby="vis-lbl">${visRows(['plan', 'hidden'])}</div>
       <p class="hint">«Гуляю сейчас» включается, только когда вы начинаете прогулку, и выключается после неё. Поменять статус можно в любой момент.</p></div>`}
-    ${bar(S.onboarded ? 'profile' : 'city', S.onboarded ? 'Отменить' : 'Назад', '<button class="btn" data-act="area-next">Сохранить район</button>')}`);
+    ${bar(forced ? 'city' : S.onboarded ? 'profile' : 'city', forced ? 'Сменить город' : S.onboarded ? 'Отменить' : 'Назад', '<button class="btn" data-act="area-next">Сохранить район</button>')}`);
+  };
 
   // Ребёнок — месяц и год рождения (без дня). Диапазон для подбора считается из них; другим мамам виден только он.
   const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
@@ -652,7 +695,7 @@
     const chatLine = [reqs ? `${reqs} ${plural(reqs, ['запрос', 'запроса', 'запросов'])} на знакомство` : '', unread ? `${unread} ${plural(unread, ['новое сообщение', 'новых сообщения', 'новых сообщений'])}` : ''].filter(Boolean).join(', ') || 'Новых сообщений нет';
     const row = (href, icon, title, line, cls = '') => `<a class="row link ${cls}" href="#${href}"><span class="row-ico" aria-hidden="true">${icon}</span><span class="grow"><h3>${title}</h3><p>${line}</p></span>${chev}</a>`;
     return `<div class="scr hub">
-      <div class="head"><div><h1>Здравствуйте${S.name ? ', ' + esc(S.name) : ''}</h1><p>${esc(S.area)}, ${esc(cityName())}. ${S.verified ? 'Профиль подтверждён.' : 'Профиль ждёт подтверждения.'}</p></div></div>
+      <div class="head"><div><h1>Здравствуйте${S.name ? ', ' + esc(S.name) : ''}</h1><p>${esc(placeText())}. ${S.verified ? 'Профиль подтверждён.' : 'Профиль ждёт подтверждения.'}</p></div></div>
       <a class="btn find" href="#moms">${I.near}Найти маму для прогулки</a>
       <p class="hint find-hint">Покажем мам вашего района, сначала с детьми похожего возраста. Точный адрес не видит никто.</p>
       ${ask ? `<div class="group" style="margin-top:24px">${row('moms', I.check, `Как прошла прогулка с ${esc(ask.ins)}?`, 'Отметьте встречу на экране «Мамы рядом»')}</div>` : ''}
@@ -694,7 +737,7 @@
   V.moms = () => {
     const ask = S.meetAsk && momById(S.meetAsk), all = visibleMoms().filter(m => !m.near).length;
     return `<div class="scr moms">
-      <div class="head"><div><h1>Мамы рядом</h1><p>${esc(S.area)}, ${esc(cityName())}</p></div>${statusBtn()}</div>
+      <div class="head"><div><h1>Мамы рядом</h1><p>${esc(placeText())}</p></div>${statusBtn()}</div>
       <a class="rec-note" href="#doc-rectech"><span class="grow">Порядок мам подбирается по правилам рекомендательных технологий</span>${chev}</a>
       ${tip('moms', 'Как работает поиск', 'Здесь мамы вашего района. Сначала те, кто гуляет сейчас, и с детьми вашего возраста. Чтобы написать маме, предложите знакомство: чат откроется, когда она примет запрос.')}
       ${ask ? `<div class="panel lamp"><h3>Как прошла прогулка с ${esc(ask.ins)}?</h3><p>Подтвердите встречу. Так мамы видят, что с вами уже гуляли, а мы понимаем, что приложение работает.</p>
@@ -706,7 +749,7 @@
       </div>
       <div class="fchips" id="moms-chips">${filterChips()}</div>
       <div id="moms-results">${momsResults()}</div>
-      <div class="panel"><h3>Позовите соседок</h3><p>В районе «${esc(S.area)}» пока ${all} ${plural(all, ['проверенная мама', 'проверенные мамы', 'проверенных мам'])}. Чем больше мам рядом, тем быстрее находится компания для прогулки.</p>
+      <div class="panel"><h3>Позовите соседок</h3><p>${esc(areaIn().charAt(0).toUpperCase() + areaIn().slice(1))} пока ${all} ${plural(all, ['проверенная мама', 'проверенные мамы', 'проверенных мам'])}. Чем больше мам рядом, тем быстрее находится компания для прогулки.</p>
         <button class="btn sm" data-act="invite">${canShare() ? 'Отправить приглашение' : 'Скопировать приглашение'}</button></div>
     </div>`;
   };
@@ -732,11 +775,11 @@
       <section class="panel"><h2>Вы идёте</h2>${mine.length
         ? `<ul class="rail-list">${mine.slice(0, 3).map(w => `<li><b>${esc(dayLabel(w.day))}, ${esc(w.time)}</b><span>${esc(w.title)}</span><a href="#chat-g-${w.id}">Открыть чат прогулки</a></li>`).join('')}</ul>`
         : '<p>Запишитесь на прогулку, и она появится здесь вместе с чатом участниц.</p>'}</section>
-      <section class="panel"><h2>Сейчас на улице</h2><p>${out ? `${out} ${plural(out, ['мама гуляет', 'мамы гуляют', 'мам гуляют'])} в районе «${esc(S.area)}».` : 'Сейчас в районе никто не гуляет.'} Можно выйти к ним без записи.</p><a class="btn sm ghost" href="#moms">Открыть «Мамы рядом»</a></section>
+      <section class="panel"><h2>Сейчас на улице</h2><p>${out ? `${out} ${plural(out, ['мама гуляет', 'мамы гуляют', 'мам гуляют'])} ${esc(areaIn())}.` : `Сейчас ${esc(areaIn())} никто не гуляет.`} Можно выйти к ним без записи.</p><a class="btn sm ghost" href="#moms">Открыть «Мамы рядом»</a></section>
       <div class="note">${I.shield}<div class="grow">Первую встречу назначайте днём в людном месте.</div></div>
     </aside>`;
     return `<div class="scr wide"><div class="with-rail"><div class="rail-main">
-      <div class="head"><div><h1>Прогулки</h1><p>${esc(S.area)}, ${esc(cityName())}</p></div><a class="btn sm" href="#new-walk">${I.plus}Создать</a></div>
+      <div class="head"><div><h1>Прогулки</h1><p>${esc(placeText())}</p></div><a class="btn sm" href="#new-walk">${I.plus}Создать</a></div>
       ${tip('walks', 'Как записаться', 'Нажмите «Записаться», и откроется чат участниц, чтобы договориться о месте. Свою прогулку создайте кнопкой «Создать».')}
       <div class="seg" role="group" aria-label="Какие прогулки показать">${[['soon', 'Ближайшие'], ['mine', 'Мои'], ['indoor', 'В тепле']].map(([v, l]) => `<button aria-pressed="${tab === v}" data-act="wtab" data-v="${v}">${l}</button>`).join('')}</div>
       ${body}
@@ -857,7 +900,7 @@
     <h2 class="sec" id="set-place">Город и район</h2>
     <div class="group">
       <a class="row link" href="#city"><span class="grow"><h3>Город</h3><p>${esc(cityName())}</p></span>${chev}</a>
-      <div class="row"><div class="grow">${areaEditor()}</div></div>
+      <a class="row link" href="#area"><span class="grow"><h3>Район</h3><p>${esc(S.district ? S.area : WHOLE)}</p></span>${chev}</a>
     </div>
     <h2 class="sec" id="set-about">О себе</h2>
     <div class="group"><a class="row link" href="#about"><span class="grow"><h3>Имя, интересы, время прогулок</h3><p>${esc([S.interests.join(', '), S.times.join(', ').toLowerCase()].filter(Boolean).join('. ') || 'Не заполнено')}</p></span>${chev}</a></div>
@@ -933,7 +976,10 @@
       if (S.onboarded) return 'login';
       demoFill(); return null;
     }
-    if (S.onboarded) return ['login', 'code', 'consent'].includes(base) ? 'home' : null;
+    if (S.onboarded) {
+      if (['login', 'code', 'consent'].includes(base)) return 'home';
+      return !S.area && !['area', 'city', 'doc', 'checklist', 'welcome'].includes(base) ? 'area' : null;
+    }
     if (['login', 'code'].includes(base)) return nextStep() || 'about';
     if (['welcome', 'doc', 'checklist'].includes(base)) return null;
     const step = nextStep() || 'about';
@@ -1088,7 +1134,7 @@
     const on = S.filters[k].includes(v); return `<button class="chip ${on ? 'on' : ''}" data-act="f-toggle" data-k="${k}" data-v="${esc(v)}" aria-pressed="${on}">${esc(l)}</button>`; }).join('')}</div></div>`;
   const showLabel = () => { const n = momsFiltered().length; return n ? `Показать ${n} ${plural(n, ['маму', 'мамы', 'мам'])}` : 'Закрыть фильтры'; };
   const filterSheet = () => openSheet(`<h2 id="sheet-title">Фильтры</h2><p>Без фильтров видно всех мам вашего района.</p>
-      <div class="field"><span class="lbl" id="f-area-lbl">Район</span><div class="chips" role="group" aria-labelledby="f-area-lbl">${[[false, `Только «${S.area}»`], [true, 'И соседние районы']].map(([v, l]) => `<button class="chip ${S.filters.wide === v ? 'on' : ''}" data-act="f-wide" data-v="${v ? 1 : 0}" aria-pressed="${S.filters.wide === v}">${esc(l)}</button>`).join('')}</div></div>
+      ${S.district ? `<div class="field"><span class="lbl" id="f-area-lbl">Район</span><div class="chips" role="group" aria-labelledby="f-area-lbl">${[[false, `Только «${S.area}»`], [true, 'И соседние районы']].map(([v, l]) => `<button class="chip ${S.filters.wide === v ? 'on' : ''}" data-act="f-wide" data-v="${v ? 1 : 0}" aria-pressed="${S.filters.wide === v}">${esc(l)}</button>`).join('')}</div></div>` : ''}
       ${fChips('ages', 'Возраст ребёнка', D.ages.map(a => [a, S.kids.includes(a) ? `${a}, как у вас` : a]))}
       ${fChips('interests', 'Интересы', D.interests.map(a => [a, a]))}
       ${fChips('zones', 'Место прогулки', D.zones.map(z => [z.id, z.name]))}
@@ -1177,11 +1223,14 @@
     'consent-cancel': () => { Object.assign(S, { signedIn: false, pending: {} }); if (!S.onboarded) S.phone = ''; save(); go('welcome'); },
     'doc-back': () => go(docFrom && docFrom !== 'welcome' ? docFrom : S.onboarded ? 'profile' : 'welcome'),
     'pick-city': el => {
-      S.city = D.cities.find(c => c.name === el.dataset.name); save();
+      const c = D.cities.find(x => x.name === el.dataset.name); if (!c) return;
+      if (!S.city || S.city.id !== c.id) Object.assign(S, { district: null, area: '' });
+      S.city = cityRef(c); save();
       go('area');
     },
     'pick-custom': el => {
       const name = el.dataset.name; if (!name) return;
+      if (!S.city || S.city.name !== name) Object.assign(S, { district: null, area: '' });
       S.city = { name, region: '', custom: true }; save();
       go('area');
     },
@@ -1199,10 +1248,16 @@
         }, fail, { timeout: 8000, maximumAge: 600000 });
       } catch (e) { fail(); }
     },
+    'district-clear': () => { const q = document.getElementById('district-q'); q.value = ''; filterDistricts(''); q.focus(); },
     'area-next': () => {
-      const input = document.getElementById('area');
-      if (!requireValue(input)) return;
-      S.area = input.value.trim(); save();
+      const pick = document.querySelector('input[name="district"]:checked');
+      if (!pick) {
+        document.getElementById('district-err').hidden = false;
+        document.getElementById('district-field').setAttribute('aria-invalid', 'true');
+        [...document.querySelectorAll('input[name="district"]')].find(r => !r.closest('[hidden]'))?.focus();
+        return;
+      }
+      setDistrict(pick.value); save();
       if (S.onboarded) { toast('Район сохранён'); go('home'); } else go('child');
     },
     'child-add': () => { draftKids.push({ m: '', y: '' }); rerender(); document.getElementById(`kid-m-${draftKids.length - 1}`)?.focus(); },
@@ -1262,11 +1317,6 @@
       if (S.onboarded && !S.signedIn && S.verifyBy !== 'gos') return toast('Этот аккаунт входит по номеру телефона. Введите номер, чтобы получить код.');
       S.pending = { provider: 'gos' }; save();
       if (S.consentAt) providerSheet('gos'); else go('consent');
-    },
-    'edit-area': () => {
-      const btn = document.querySelector('#where button'), input = document.getElementById('where-input');
-      btn.setAttribute('data-off', ''); input.removeAttribute('data-off'); input.tabIndex = 0;
-      input.value = S.area; input.focus(); input.select();
     },
     'start-walk': () => { draft = { zone: S.lastZone || 'park', min: '60', note: '' }; walkSheet(); },
     'status': () => statusSheet(),
@@ -1383,7 +1433,7 @@
       later(9000, () => { if (!S.meetAsk) { S.meetAsk = id; save(); if (['home', 'moms'].includes(current) && !sheetRoot.innerHTML) render(); } });
     },
     'invite': () => {
-      const text = `Привет! Я гуляю с малышом в районе «${S.area}» через «Мама рядом». Присоединяйся, будем гулять вместе: https://example.com/invite`;
+      const text = `Привет! Я гуляю с малышом ${areaIn()} через «Мама рядом». Присоединяйся, будем гулять вместе: https://example.com/invite`;
       if (canShare()) { navigator.share({ title: 'Мама рядом', text }).then(() => toast('Приглашение отправлено'), () => {}); return; }
       const manual = () => openSheet(`<h2 id="sheet-title">Скопируйте приглашение</h2><p>Браузер не дал скопировать автоматически.</p><div class="field"><label for="invite-text">Текст приглашения</label><textarea id="invite-text" class="input" readonly>${esc(text)}</textarea></div><div class="btns"><button class="btn ghost" data-act="close-sheet">Закрыть</button></div>`, '#invite-text');
       try { navigator.clipboard.writeText(text).then(() => toast('Приглашение скопировано. Отправьте его в чат дома.'), manual); } catch (e) { manual(); }
@@ -1488,15 +1538,6 @@
       <button class="btn danger-ghost" data-act="block" data-id="${esc(id)}">Заблокировать</button>${cancelBtn}</div>`);
   };
 
-  const saveArea = commit => {
-    const input = document.getElementById('where-input');
-    if (!input || input.hasAttribute('data-off')) return;
-    input.setAttribute('data-off', '');
-    const v = input.value.trim();
-    if (commit && v && v !== S.area) { S.area = v; save(); toast('Район сохранён'); }
-    const y = scrollY(); render(); scrollToY(y);
-    document.querySelector('#where button')?.focus({ preventScroll: true });
-  };
 
   const ADDRESS = /(кв\.|квартир|подъезд|этаж|домофон|\bдом\s*\d)/i;
   const doSend = (id, force) => {
@@ -1532,7 +1573,11 @@
     }
     if (t.id === 'own-int') { const e = document.getElementById('own-err'); if (e) e.hidden = true; t.setAttribute('aria-invalid', 'false'); }
     if (t.id === 'consent-ok' && t.checked) { document.getElementById('consent-err').hidden = true; t.setAttribute('aria-invalid', 'false'); }
-    if (t.id === 'area' && !S.onboarded) { S.area = t.value; save(); }
+    if (t.name === 'district') {
+      document.getElementById('district-err').hidden = true; document.getElementById('district-field').removeAttribute('aria-invalid');
+      if (!S.onboarded) { setDistrict(t.value); save(); }
+    }
+    if (t.id === 'district-q') filterDistricts(t.value);
     if (t.id === 'name') { S.name = t.value; save(); }
     if (t.dataset.chat) { S.msgDraft[t.dataset.chat] = t.value; save(); }
     if (t.dataset.draft && S.walkDraft) { S.walkDraft[t.dataset.draft] = t.value; S.walkDraft.dirty = true; save(); refreshPreview(); }
@@ -1541,7 +1586,6 @@
     const t = e.target;
     if (t.id === 'phone') { if (!validPhone(t.value)) fieldErr(t, PHONE_ERR, false); }
     else if (t.dataset && t.dataset.req && !t.value.trim()) showErr(t, true);
-    if (t.id === 'where-input') saveArea(true);
   });
   document.addEventListener('focusin', e => { const t = e.target; if (!keepErr && t.dataset && t.dataset.req && t.getAttribute('aria-invalid') === 'true') showErr(t, false); });
   document.addEventListener('submit', e => {
@@ -1551,11 +1595,6 @@
   document.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.dataset && e.target.dataset.enter && A[e.target.dataset.enter]) { e.preventDefault(); A[e.target.dataset.enter](e.target); return; }
     if (e.key === '/' && !sheetRoot.innerHTML && !e.target.closest('input, textarea') && document.getElementById('moms-q')) { e.preventDefault(); document.getElementById('moms-q').focus(); return; }
-    if (e.target.id === 'where-input') {
-      if (e.key === 'Enter') { e.preventDefault(); saveArea(true); }
-      if (e.key === 'Escape') { e.preventDefault(); e.target.value = S.area; saveArea(false); }
-      return;
-    }
     if (!sheetRoot.innerHTML && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target.closest && e.target.closest('#chat-list')) {
       const rows = [...document.querySelectorAll('#chat-list a.row')];
       const i = rows.indexOf(e.target.closest('a.row'));
@@ -1580,6 +1619,21 @@
     if (sheetEntry && sheetRoot.innerHTML) { sheetEntry = false; closeSheet(false, true); }
   });
   [mqWide, mqSplit].forEach(mq => mq.addEventListener('change', () => { const y = scrollY(); render(); scrollToY(y); }));
+
+  // Города и районы с сервера, когда прототип открыт с него (server/). На GitHub Pages сервера нет — остаётся встроенный список.
+  const loadPlaces = async () => {
+    try {
+      const res = await fetch('api/cities', { headers: { accept: 'application/json' } });
+      if (!res.ok) return;
+      const { cities } = await res.json();
+      const str = v => typeof v === 'string' && v.length > 0 && v.length < 120;
+      if (!Array.isArray(cities) || !cities.length || !cities.every(c => c && str(c.id) && str(c.name) && Array.isArray(c.districts))) return;
+      D.cities = cities.map(c => ({ id: c.id, name: c.name, region: str(c.region) ? c.region : '', lat: +c.lat, lon: +c.lon,
+        districts: c.districts.filter(d => d && str(d.id) && str(d.name)).map(d => ({ id: d.id, name: d.name, kind: d.kind === 'local' ? 'local' : 'official' })) }));
+      if (['city', 'area'].includes(current)) rerender();
+    } catch (e) { /* no server: keep the built-in list */ }
+  };
+  loadPlaces();
 
   // walk expiry
   const tick = () => {
