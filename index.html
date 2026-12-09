@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <!-- GitHub Pages cannot send security headers, so the policy lives here: scripts only from this site, no plug-ins, no form posts.
        'unsafe-inline' is for style="" attributes in the prototype's templates; inline scripts and event handlers stay blocked. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Прототип MommyFlow</title>
   <meta name="description" content="Кликабельный прототип приложения MommyFlow: мамы с малышами находят компанию для прогулок в своём районе.">
@@ -37,6 +37,7 @@
   <div class="app">
     <aside class="side" id="side" hidden>
       <a class="brand" href="#home"><svg class="logo" aria-hidden="true" focusable="false"><use href="#logo"></use></svg>MommyFlow</a>
+      <p class="demo-note" id="demo-side" role="note" hidden>Демо-профиль: имя, мамы и переписка вымышлены и хранятся только в этом браузере.</p>
       <nav class="side-nav" id="side-nav" aria-label="Разделы"></nav>
       <div class="side-foot">
         <button class="side-link" data-act="screens" aria-haspopup="dialog">Экраны прототипа</button>

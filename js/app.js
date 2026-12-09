@@ -198,10 +198,11 @@
   for (const k of Object.keys(S.chats)) if (!momById(k) && !D.walks.concat(S.myWalks).some(w => 'g-' + w.id === k)) delete S.chats[k];
   const defaultTime = () => S.times.includes('Утром') ? '10:00' : S.times.includes('Вечером') ? '17:00' : S.times.includes('Днём') ? '13:00' : '11:00';
 
+  const DEMO_NOTE = 'Демо-профиль: имя, мамы и переписка вымышлены и хранятся только в этом браузере.';
   const demoFill = () => {
     if (S.onboarded) return;
     const born = now(); born.setDate(1); born.setMonth(born.getMonth() - 8);
-    Object.assign(S, { onboarded: true, signedIn: true, consentAt: today(), verified: true, verifyBy: 'gos', verifiedAt: today(), introSeen: true,
+    Object.assign(S, { demo: true, onboarded: true, signedIn: true, consentAt: today(), verified: true, verifyBy: 'gos', verifiedAt: today(), introSeen: true,
       city: cityRef(D.cities.find(c => c.name === 'Екатеринбург')), district: 'ekaterinburg/akademicheskiy', area: 'Академический район', children: [{ m: born.getMonth() + 1, y: born.getFullYear() }],
       name: 'Ирина', interests: ['Долгие прогулки', 'Кофе с собой'], times: ['Днём'] });
     syncKids(); save();
@@ -676,6 +677,8 @@
       const say = msg => { if (current === 'verify') { verifyMsg = msg; rerender('.verify-ways button'); } else toast(msg); };
       if (verdict === 'error') return say(`${v.name} сейчас не отвечает. Выберите другой способ или попробуйте позже.`);
       if (verdict === 'nodata') return say('Этот сервис не передал данные для проверки. Выберите другой способ.');
+      // Signing in through Госуслуги to an account made with a phone: told only after Госуслуги answered, and the account stays untouched.
+      if (S.pending.provider && S.onboarded && !S.signedIn && S.verifyBy !== 'gos') { S.pending = {}; save(); return say('Этот аккаунт входит по номеру телефона. Введите номер, чтобы получить код.'); }
       if (verdict !== 'ok') { refusedWhy = verdict; S = fresh(); save(); go('refused'); return; }
       Object.assign(S, { signedIn: true, pending: {}, verified: true, verifyBy: id, verifiedAt: today() });
       if (!S.name) S.name = answer.name;
@@ -1011,9 +1014,12 @@
     closeSheet(true, navigating);
     navigating = false;
     clearInterval(resendTick);
-    view.innerHTML = (Object.hasOwn(V, base) ? V[base] : V.home)(id);
-    if (base === 'code') startResend();
     const chrome = S.onboarded && ['home', 'moms', 'walks', 'chats', 'chat', 'new', 'checklist', 'profile', 'mom', 'city', 'area', 'about'].includes(base);
+    // A demo profile filled for a visitor who opened an app screen directly must not pass for a real, verified account.
+    const demoBar = chrome && S.demo ? `<p class="demo-bar" role="note">${I.info}<span>${DEMO_NOTE}</span></p>` : '';
+    view.innerHTML = demoBar + (Object.hasOwn(V, base) ? V[base] : V.home)(id);
+    document.getElementById('demo-side').hidden = !(chrome && S.demo);
+    if (base === 'code') startResend();
     appEl.classList.toggle('chrome', chrome);
     side.hidden = !chrome;
     tabbar.hidden = !chrome || ['chat', 'new', 'city', 'area', 'about'].includes(base);
@@ -1200,15 +1206,16 @@
     'login-send': () => {
       const input = document.getElementById('phone'), d = normPhone(input.value);
       if (!validPhone(d)) return fieldErr(input, PHONE_ERR);
-      // One account per browser in the prototype: it opens only the way it was made (in the product the server matches the phone or the Госуслуги account).
-      if (S.onboarded && !S.phone) return fieldErr(input, 'Этот аккаунт создан через Госуслуги. Войдите через Госуслуги.');
-      if (S.phone && S.phone !== d) return fieldErr(input, `В этом браузере уже есть аккаунт с номером, который заканчивается на ${S.phone.slice(-2)}. Войдите с ним или удалите аккаунт в профиле.`);
+      // Nothing about the account is told before the SMS code proves the number (no hint that a number is taken).
       S.pending = { phone: d }; save(); go('code');
     },
     'code-check': () => {
       const input = document.getElementById('sms'), v = input.value.replace(/\D/g, '');
       if (v.length !== 4) return fieldErr(input, 'Введите 4 цифры из SMS');
       if (v !== '1234') return fieldErr(input, 'Код не подошёл. Проверьте SMS или запросите новый код');
+      // One account per browser in the prototype; it opens only the way it was made. In the product the server matches the proven number.
+      if (S.onboarded && !S.phone) return fieldErr(input, 'Этот аккаунт создан через Госуслуги. Войдите через Госуслуги.');
+      if (S.phone && S.phone !== S.pending.phone) return fieldErr(input, 'В этом браузере уже есть аккаунт с другим номером. Войдите с ним или сбросьте данные прототипа в «Экранах прототипа».');
       S.phone = S.pending.phone; S.pending = {}; S.signedIn = true; save();
       go(S.onboarded ? 'home' : nextStep() || 'about');
     },
@@ -1315,7 +1322,6 @@
     },
     'refused-exit': () => { refusedWhy = ''; go('welcome'); },
     'login-gos': () => {
-      if (S.onboarded && !S.signedIn && S.verifyBy !== 'gos') return toast('Этот аккаунт входит по номеру телефона. Введите номер, чтобы получить код.');
       S.pending = { provider: 'gos' }; save();
       if (S.consentAt) providerSheet('gos'); else go('consent');
     },
