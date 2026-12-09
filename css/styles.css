@@ -604,3 +604,12 @@ textarea.input { min-height: 88px; resize: vertical; }
 .hint a, .facts a, .more a { display: inline-block; padding: calc((var(--tap) - 1.5em) / 2) 0; margin: calc((var(--tap) - 1.5em) / -2) 0; }
 
 .back:disabled { color: var(--muted); cursor: default; }
+
+/* ---------- own interests ---------- */
+.chip.own { display: inline-flex; align-items: center; gap: 6px; padding-right: 12px; }
+.chip.own svg { width: 16px; height: 16px; flex: none; }
+.chip.add { border-style: dashed; color: var(--pine); font-weight: 600; }
+.own-add { margin-top: 12px; display: grid; gap: 6px; }
+.own-add label { font-size: var(--fs-2nd); font-weight: 600; }
+.own-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.own-row .input { flex: 1 1 200px; min-width: 0; }
