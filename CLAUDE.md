@@ -1,4 +1,4 @@
-# Мама рядом — прототип
+# MommyFlow — прототип
 
 Clickable web prototype of a mobile app for mothers: plain HTML, CSS and JavaScript, no build step. See `README.md` for screens and how to run it.
 
