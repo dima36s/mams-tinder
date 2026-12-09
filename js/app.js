@@ -1,6 +1,6 @@
-// Мама рядом — кликабельный прототип. Без сборки и зависимостей: откройте index.html.
+// MommyFlow — кликабельный прототип. Без сборки и зависимостей: откройте index.html.
 // Шаблоны экранов (page-patterns): первый вход и «Новая прогулка» — Form; «Главная» — Dashboard;
-// «Мамы рядом» — List; «Прогулки», «30 дней» — Inbox A; «Чаты» — Split Pane; профиль мамы — Detail; мой профиль — Settings.
+// «Поблизости» — List; «Прогулки», «30 дней» — Inbox A; «Чаты» — Split Pane; профиль мамы — Detail; мой профиль — Settings.
 // Приоритеты P0 — из опроса 16 пользователей (декабрь 2026): поиск мам с фильтрами, статус видимости, запрос перед чатом.
 {
   const D = window.MR_DATA;
@@ -169,7 +169,7 @@
   const VIS = {
     now: ['Гуляю сейчас', 'Мамы района видят зону, где вы гуляете, пока не закончите прогулку.'],
     plan: ['Планирую прогулку', 'Мамы района видят ваш профиль и прогулки, на которые вы записаны. Где вы сейчас, не видно.'],
-    hidden: ['Скрыта', 'Вас нет в «Мамы рядом». Вас видят только мамы из ваших чатов и прогулок.']
+    hidden: ['Скрыта', 'Вас нет в разделе «Поблизости». Вас видят только мамы из ваших чатов и прогулок.']
   };
   const isContact = id => S.contacts.includes(id);
   const relation = id => isContact(id) ? 'contact' : S.requestsOut[id] ? 'out' : S.requestsIn.some(r => r.mom === id) ? 'in' : 'none';
@@ -227,7 +227,7 @@
       return `<li class="${st}">${k < n ? `<a href="#${id}">${body}</a>` : `<span class="li" ${k === n ? 'aria-current="step"' : ''}>${body}</span>`}</li>`;
     }).join('');
     return `<div class="wiz"><aside class="wiz-side" aria-label="Шаги регистрации">
-      <a class="brand" href="#welcome"><span class="brand-mark" aria-hidden="true"></span>Мама рядом</a>
+      <a class="brand" href="#welcome"><svg class="logo" aria-hidden="true" focusable="false"><use href="#logo"></use></svg>MommyFlow</a>
       <ol class="wiz-steps">${list}</ol>
       <div class="wiz-why"><h2>Зачем этот шаг</h2><p>${WIZ[n - 1][2]}</p></div>
       <p class="wiz-foot">${I.shield}<span>Без адреса и фото детей. Каждую маму проверяют Госуслуги или банк.</span></p>
@@ -410,7 +410,7 @@
   const FAQ = [
     ['Кто увидит, где я живу?', 'Никто. Адрес мы не спрашиваем: другие мамы видят только район, а во время прогулки — зону вроде «Парк у пруда».'],
     ['Нужна ли геопозиция?', 'Нет. Зону прогулки вы выбираете сами, а геопозиция нужна только чтобы быстрее найти ваш город.'],
-    ['Можно ли стать невидимой?', 'Да. Выберите статус «Скрыта»: вас не будет в «Мамы рядом», видеть вас будут только мамы из ваших чатов и прогулок.'],
+    ['Можно ли стать невидимой?', 'Да. Выберите статус «Скрыта»: вас не будет в разделе «Поблизости», видеть вас будут только мамы из ваших чатов и прогулок.'],
     ['Как проверяются мамы?', 'Через Госуслуги, Сбер ID, Т-ID или ВТБ ID: эти сервисы уже проверили личность. Мы получаем только отметку о проверке и имя, а пол и возраст сверяем один раз и не храним.'],
     ['Можно ли написать любой маме?', 'Сначала отправьте запрос на знакомство. Чат откроется, когда мама его примет.']
   ];
@@ -418,7 +418,7 @@
   // Marketing route type: Home / landing (nav, hero, features, proof, offer, FAQ, CTA, footer). From 768px only.
   const landing = () => `<div class="land">
     <header class="land-nav">
-      <a class="brand" href="#welcome"><span class="brand-mark" aria-hidden="true"></span>Мама рядом</a>
+      <a class="brand" href="#welcome"><svg class="logo" aria-hidden="true" focusable="false"><use href="#logo"></use></svg>MommyFlow</a>
       <nav class="land-links" aria-label="Разделы страницы">${LAND_NAV.map(([id, l]) => `<button data-act="jump" data-to="${id}">${l}</button>`).join('')}</nav>
       <details class="land-menu"><summary>Разделы${chev}</summary><nav aria-label="Разделы страницы">${LAND_NAV.map(([id, l]) => `<button data-act="jump" data-to="${id}">${l}</button>`).join('')}</nav></details>
       <div class="row-btns"><button class="btn sm ghost" data-act="screens" aria-haspopup="dialog">Экраны прототипа</button><a class="btn sm" href="#login">Начать</a></div>
@@ -426,7 +426,7 @@
     <section class="land-hero">
       <div class="hero-text">
         <h1>Найдите маму для прогулки в своём дворе</h1>
-        <p>Мама рядом показывает, кто из мам с малышами того же возраста сейчас гуляет поблизости. Работает в любом городе России.</p>
+        <p>MommyFlow показывает, кто из мам с малышами того же возраста сейчас гуляет поблизости. Работает в любом городе России.</p>
         <div class="row-btns"><a class="btn" href="#login">Начать</a><a class="btn ghost" href="#checklist">Открыть чек-лист для новорождённого</a></div>
         <p class="hint">Без адреса и фото детей. Только проверенные мамы.</p>
       </div>
@@ -452,12 +452,12 @@
       <div class="group">${FAQ.map(([q, a]) => `<details class="faq"><summary><span>${q}</span>${chev}</summary><p>${a}</p></details>`).join('')}</div>
     </section>
     <section class="land-cta"><h2>Выходите гулять не одна</h2><p>Пять коротких шагов, и вы увидите мам вашего района.</p><a class="btn" href="#login">Начать</a></section>
-    <footer class="land-foot"><p>Мама рядом — кликабельный прототип. Мамы и сообщения вымышлены, данные хранятся только в вашем браузере.</p>
+    <footer class="land-foot"><p>MommyFlow — кликабельный прототип. Мамы и сообщения вымышлены, данные хранятся только в вашем браузере.</p>
       <div class="row-btns"><button class="back" data-act="screens" aria-haspopup="dialog">Экраны прототипа</button><a class="back" href="https://github.com/dima36s/mams-tinder" target="_blank" rel="noopener">Открыть код на GitHub</a></div></footer>
   </div>`;
   // Вход, код и согласие — Form до анкеты: та же раскладка, что у шагов, но без счётчика шагов.
   const auth = (why, inner) => `<div class="wiz"><aside class="wiz-side" aria-label="Вход">
-      <a class="brand" href="#welcome"><span class="brand-mark" aria-hidden="true"></span>Мама рядом</a>
+      <a class="brand" href="#welcome"><svg class="logo" aria-hidden="true" focusable="false"><use href="#logo"></use></svg>MommyFlow</a>
       <div class="wiz-why"><h2>Зачем этот шаг</h2><p>${why}</p></div>
       <p class="wiz-foot">${I.shield}<span>Только подтверждённые мамы с 18 лет. Без адреса и фото детей.</span></p>
     </aside><div class="wiz-main"><div class="scr wizard has-bar">${inner}</div></div></div>`;
@@ -510,7 +510,8 @@
   V.welcome = () => mqWide.matches ? landing() : `<div class="welcome">
     <div class="art">${welcomeArt()}</div>
     <div class="body">
-      <h1>Мама рядом</h1>
+      <svg class="logo logo-hero" aria-hidden="true" focusable="false"><use href="#logo"></use></svg>
+      <h1>MommyFlow</h1>
       <p>Находите мам с малышами того же возраста в своём дворе и выходите гулять вместе. Работает в любом городе России.</p>
       <div class="btns">
         <a class="btn" href="#login">Зарегистрироваться</a>
@@ -625,7 +626,7 @@
   // Подтверждение — только через сервисы, которые уже проверили человека. Своей биометрии нет (152-ФЗ ст. 11, 572-ФЗ).
   let verifyMsg = '', refusedWhy = '';
   V.verify = () => {
-    const head = `${steps(1)}<div class="head"><div><h1>Подтвердите профиль</h1><p>«Мамы рядом», прогулки и чаты видят только подтверждённые мамы. Выберите сервис, где ваша личность уже подтверждена.</p></div></div>`;
+    const head = `${steps(1)}<div class="head"><div><h1>Подтвердите профиль</h1><p>Раздел «Поблизости», прогулки и чаты видят только подтверждённые мамы. Выберите сервис, где ваша личность уже подтверждена.</p></div></div>`;
     if (S.verified) return wizard(1, `${head}
       <div class="note">${I.check}<div class="grow">Профиль подтверждён ${verifierName(S.verifyBy)}.</div></div>
       <div class="bar"><button class="btn" data-act="verify-continue">Продолжить</button></div>`);
@@ -646,7 +647,7 @@
     const v = D.verifiers.find(x => x.id === id);
     openSheet(`<h2 id="sheet-title">${v.name}</h2>
       <p class="hint">Так будет выглядеть окно сервиса. В прототипе входить в ${v.name} не нужно.</p>
-      <p><b>Мама рядом</b> запрашивает:</p>
+      <p><b>MommyFlow</b> запрашивает:</p>
       <ul class="facts"><li>подтверждение, что ${v.id === 'gos' ? 'учётная запись подтверждена' : 'личность проверена банком'};</li><li>имя;</li><li>пол и дату рождения — только для проверки, мы их не сохраняем.</li></ul>
       <div class="btns"><button class="btn" data-act="provider-allow" data-id="${id}">Разрешить</button><button class="btn ghost" data-act="provider-cancel">Отменить</button></div>
       <p class="lbl" style="margin-top:20px">Для прототипа: другой ответ сервиса</p>
@@ -698,7 +699,7 @@
       <div class="head"><div><h1>Здравствуйте${S.name ? ', ' + esc(S.name) : ''}</h1><p>${esc(placeText())}. ${S.verified ? 'Профиль подтверждён.' : 'Профиль ждёт подтверждения.'}</p></div></div>
       <a class="btn find" href="#moms">${I.near}Найти маму для прогулки</a>
       <p class="hint find-hint">Покажем мам вашего района, сначала с детьми похожего возраста. Точный адрес не видит никто.</p>
-      ${ask ? `<div class="group" style="margin-top:24px">${row('moms', I.check, `Как прошла прогулка с ${esc(ask.ins)}?`, 'Отметьте встречу на экране «Мамы рядом»')}</div>` : ''}
+      ${ask ? `<div class="group" style="margin-top:24px">${row('moms', I.check, `Как прошла прогулка с ${esc(ask.ins)}?`, 'Отметьте встречу на экране «Поблизости»')}</div>` : ''}
       ${S.children.length ? '' : `<div class="group" style="margin-top:24px">${row('child', I.list, 'Когда родился малыш?', 'Укажите месяц и год — так подбор мам будет точнее')}</div>`}
       <h2 class="sec">Разделы</h2>
       <div class="group">
@@ -711,7 +712,7 @@
     </div>`;
   };
 
-  // «Мамы рядом» — List: search, one Filters control, active filter chips, rows that open the profile.
+  // «Поблизости» — List: search, one Filters control, active filter chips, rows that open the profile.
   const momsResults = () => {
     const list = momsFiltered(), n = list.length;
     if (S.momsView === 'scheme') return `<div class="scheme">
@@ -737,7 +738,7 @@
   V.moms = () => {
     const ask = S.meetAsk && momById(S.meetAsk), all = visibleMoms().filter(m => !m.near).length;
     return `<div class="scr moms">
-      <div class="head"><div><h1>Мамы рядом</h1><p>${esc(placeText())}</p></div>${statusBtn()}</div>
+      <div class="head"><div><h1>Поблизости</h1><p>${esc(placeText())}</p></div>${statusBtn()}</div>
       <a class="rec-note" href="#doc-rectech"><span class="grow">Порядок мам подбирается по правилам рекомендательных технологий</span>${chev}</a>
       ${tip('moms', 'Как работает поиск', 'Здесь мамы вашего района. Сначала те, кто гуляет сейчас, и с детьми вашего возраста. Чтобы написать маме, предложите знакомство: чат откроется, когда она примет запрос.')}
       ${ask ? `<div class="panel lamp"><h3>Как прошла прогулка с ${esc(ask.ins)}?</h3><p>Подтвердите встречу. Так мамы видят, что с вами уже гуляли, а мы понимаем, что приложение работает.</p>
@@ -775,7 +776,7 @@
       <section class="panel"><h2>Вы идёте</h2>${mine.length
         ? `<ul class="rail-list">${mine.slice(0, 3).map(w => `<li><b>${esc(dayLabel(w.day))}, ${esc(w.time)}</b><span>${esc(w.title)}</span><a href="#chat-g-${w.id}">Открыть чат прогулки</a></li>`).join('')}</ul>`
         : '<p>Запишитесь на прогулку, и она появится здесь вместе с чатом участниц.</p>'}</section>
-      <section class="panel"><h2>Сейчас на улице</h2><p>${out ? `${out} ${plural(out, ['мама гуляет', 'мамы гуляют', 'мам гуляют'])} ${esc(areaIn())}.` : `Сейчас ${esc(areaIn())} никто не гуляет.`} Можно выйти к ним без записи.</p><a class="btn sm ghost" href="#moms">Открыть «Мамы рядом»</a></section>
+      <section class="panel"><h2>Сейчас на улице</h2><p>${out ? `${out} ${plural(out, ['мама гуляет', 'мамы гуляют', 'мам гуляют'])} ${esc(areaIn())}.` : `Сейчас ${esc(areaIn())} никто не гуляет.`} Можно выйти к ним без записи.</p><a class="btn sm ghost" href="#moms">Открыть «Поблизости»</a></section>
       <div class="note">${I.shield}<div class="grow">Первую встречу назначайте днём в людном месте.</div></div>
     </aside>`;
     return `<div class="scr wide"><div class="with-rail"><div class="rail-main">
@@ -824,7 +825,7 @@
         const c = chatTitle(id), last = S.chats[id][S.chats[id].length - 1], un = S.unread[id] || 0;
         const pic = id.startsWith('g-') ? groupPic : ava(c.title, c.hue);
         return `<a class="row link ${un ? 'unread' : ''}" href="#chat-${esc(id)}" ${id === selected ? 'aria-current="page"' : ''}><span class="unread-mark" ${un ? '' : 'style="visibility:hidden"'}></span>${pic}<span class="grow"><h3>${esc(c.title)}</h3><p>${un ? `${un} ${plural(un, ['новое сообщение', 'новых сообщения', 'новых сообщений'])}: ` : ''}${last ? (last.who === 'me' ? 'Вы: ' : '') + esc(last.text) : 'Сообщений пока нет'}</p></span><span class="time">${last ? esc(last.t) : ''}</span>${chev}</a>`;
-      }).join('') : '<div class="empty" style="padding:24px 16px"><h3>Чатов пока нет</h3><p>Предложите знакомство маме из «Мамы рядом» или запишитесь на прогулку.</p><a class="btn sm" href="#moms">Найти маму для прогулки</a></div>'}</div>`;
+      }).join('') : '<div class="empty" style="padding:24px 16px"><h3>Чатов пока нет</h3><p>Предложите знакомство маме из раздела «Поблизости» или запишитесь на прогулку.</p><a class="btn sm" href="#moms">Найти маму для прогулки</a></div>'}</div>`;
   };
   V.chats = () => isWide()
     ? `<div class="split"><div class="split-list">${chatList('')}</div><div class="split-detail"><div class="pane-empty"><h2>Выберите переписку</h2><p>Откройте чат слева, чтобы договориться о прогулке. Стрелки вверх и вниз переключают чаты.</p></div></div></div>`
@@ -909,7 +910,7 @@
     <p class="hint">Точный адрес не видит никто. «Гуляю сейчас» выключается сам, когда прогулка заканчивается.</p>
     <h2 class="sec" id="set-notify">Уведомления</h2>
     <div class="group">${[['invites', 'Приглашения и запросы на знакомство', 'Когда вас зовут гулять или хотят познакомиться'],
-      ['walkers', 'Мама рядом вышла гулять', 'Выключено, пока вы не включите: таких уведомлений может быть много']].map(([k, t, s]) => `
+      ['walkers', 'Мама поблизости вышла гулять', 'Выключено, пока вы не включите: таких уведомлений может быть много']].map(([k, t, s]) => `
       <div class="toggle"><span>${t}<small>${s}</small></span><button class="switch" role="switch" aria-checked="${S.settings[k]}" aria-label="${t}" data-act="setting" data-k="${k}"></button></div>`).join('')}</div>
     <h2 class="sec" id="set-safety">Безопасность</h2>
     <div class="group">
@@ -933,7 +934,7 @@
     const hers = allWalks().filter(w => (w.going || []).includes(m.id) || w.host === m.id).sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
     const rel = relation(m.id), live = liveOf(m.id);
     return `<div class="scr detail">
-      <div class="top"><a class="back" href="#moms">${I.back}Мамы рядом</a>${iconBtn('mom-menu', 'Показать действия', I.dots, `data-id="${m.id}" aria-haspopup="dialog"`, 'tip-end')}</div>
+      <div class="top"><a class="back" href="#moms">${I.back}Поблизости</a>${iconBtn('mom-menu', 'Показать действия', I.dots, `data-id="${m.id}" aria-haspopup="dialog"`, 'tip-end')}</div>
       <div class="mom-grid"><section class="mom-card-lg" aria-label="Профиль">
       <div class="mom-hero">${ava(m.name, m.hue, 'lg')}<h1>${esc(m.name)} ${okBadge}</h1>
         <p>Профиль подтверждён. ${esc(m.kidNote.charAt(0).toUpperCase() + m.kidNote.slice(1))}. Обычно гуляет: ${esc(zoneById(m.zone).name)}.</p>
@@ -961,7 +962,7 @@
   // ---------- render & routing ----------
   const SCREENS = [['welcome', 'Приветствие'], ['login', 'Вход по телефону'], ['code', 'Код из SMS'], ['consent', 'Согласие на обработку данных'], ['verify', 'Подтверждение профиля'],
     ['city', 'Выбор города'], ['area', 'Район и видимость'], ['child', 'Когда родился малыш'], ['about', 'О себе'], ['doc-policy', 'Документы'],
-    ['intro', 'Подсказки при первом входе'], ['home', 'Главная'], ['moms', 'Мамы рядом: поиск и фильтры'], ['mom-anya', 'Профиль мамы'], ['mom-marina', 'Входящий запрос на знакомство'],
+    ['intro', 'Подсказки при первом входе'], ['home', 'Главная'], ['moms', 'Поблизости: поиск и фильтры'], ['mom-anya', 'Профиль мамы'], ['mom-marina', 'Входящий запрос на знакомство'],
     ['walks', 'Прогулки'], ['new-walk', 'Новая прогулка'], ['chats', 'Чаты и запросы'], ['chat-anya', 'Чат с мамой'], ['checklist', 'Первые 30 дней'], ['profile', 'Мой профиль']];
   // Регистрация идёт по шагам: вход → согласие → подтверждение → анкета. Ссылка дальше текущего шага ведёт на него.
   const FLOW = ['consent', 'verify', 'city', 'area', 'child', 'about'];
@@ -986,7 +987,7 @@
     return FLOW.includes(base) && FLOW.indexOf(base) <= FLOW.indexOf(step) ? null : step;
   };
   // Bottom tabs on a phone get the short name; the sidebar has room for the full one.
-  const TABS = [['home', 'Главная', I.home], ['moms', 'Мамы рядом', I.near, 'Мамы'], ['walks', 'Прогулки', I.walks], ['chats', 'Чаты', I.chats], ['profile', 'Профиль', I.user]];
+  const TABS = [['home', 'Главная', I.home], ['moms', 'Поблизости', I.near, 'Рядом'], ['walks', 'Прогулки', I.walks], ['chats', 'Чаты', I.chats], ['profile', 'Профиль', I.user]];
   let first = true;
 
   let resendTick = null;
@@ -1142,7 +1143,7 @@
       <div class="btns"><button class="btn" data-act="close-sheet" id="f-show">${showLabel()}</button><button class="btn ghost" data-act="f-reset">Сбросить фильтры</button></div>`);
   const INTRO = [
     ['Главная', 'Здесь ваш статус, ближайшая прогулка и новые сообщения. Большая кнопка «Найти маму для прогулки» ведёт к поиску.'],
-    ['Мамы рядом', 'Мамы вашего района: сначала те, кто гуляет сейчас, и с детьми вашего возраста. Фильтры — район, возраст, интересы, место и время прогулки.'],
+    ['Поблизости', 'Мамы вашего района: сначала те, кто гуляет сейчас, и с детьми вашего возраста. Фильтры — район, возраст, интересы, место и время прогулки.'],
     ['Статус и безопасность', 'Выберите, как вас видят: «Гуляю сейчас», «Планирую прогулку» или «Скрыта». Адрес не видит никто, а чат открывается, когда мама примет запрос.']
   ];
   let introStep = 0;
@@ -1433,8 +1434,8 @@
       later(9000, () => { if (!S.meetAsk) { S.meetAsk = id; save(); if (['home', 'moms'].includes(current) && !sheetRoot.innerHTML) render(); } });
     },
     'invite': () => {
-      const text = `Привет! Я гуляю с малышом ${areaIn()} через «Мама рядом». Присоединяйся, будем гулять вместе: https://example.com/invite`;
-      if (canShare()) { navigator.share({ title: 'Мама рядом', text }).then(() => toast('Приглашение отправлено'), () => {}); return; }
+      const text = `Привет! Я гуляю с малышом ${areaIn()} через MommyFlow. Присоединяйся, будем гулять вместе: https://example.com/invite`;
+      if (canShare()) { navigator.share({ title: 'MommyFlow', text }).then(() => toast('Приглашение отправлено'), () => {}); return; }
       const manual = () => openSheet(`<h2 id="sheet-title">Скопируйте приглашение</h2><p>Браузер не дал скопировать автоматически.</p><div class="field"><label for="invite-text">Текст приглашения</label><textarea id="invite-text" class="input" readonly>${esc(text)}</textarea></div><div class="btns"><button class="btn ghost" data-act="close-sheet">Закрыть</button></div>`, '#invite-text');
       try { navigator.clipboard.writeText(text).then(() => toast('Приглашение скопировано. Отправьте его в чат дома.'), manual); } catch (e) { manual(); }
     },

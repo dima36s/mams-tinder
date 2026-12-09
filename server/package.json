@@ -1,8 +1,8 @@
 {
-  "name": "mama-ryadom-server",
+  "name": "mommyflow-server",
   "private": true,
   "type": "module",
-  "description": "Сервер «Мама рядом»: Bun + PostgreSQL, без сторонних зависимостей.",
+  "description": "Сервер MommyFlow: Bun + PostgreSQL, без сторонних зависимостей.",
   "scripts": {
     "start": "bun src/main.ts",
     "test": "bun test",

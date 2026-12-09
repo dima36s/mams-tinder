@@ -1,4 +1,4 @@
-# Сервер «Мама рядом»
+# Сервер MommyFlow
 
 TypeScript под [Bun](https://bun.sh) и PostgreSQL. Сторонних зависимостей нет: HTTP-сервер, клиент PostgreSQL и тесты встроены в Bun.
 

@@ -38,6 +38,10 @@
   --band-ink: light-dark(#ffffff, #e4efea);
   --band-muted: light-dark(rgb(255 255 255 / 0.78), #a9c4b9);
   --band-line: light-dark(rgb(255 255 255 / 0.22), #2a5446);
+  /* Logo: body, the mother's face, her features. */
+  --logo-body: light-dark(#1f5c47, #8fcfb3);
+  --logo-face: light-dark(#a9d8c3, #e2f3eb);
+  --logo-ink: light-dark(#1f5c47, #173a2f);
   --display: "Unbounded", "Onest", system-ui, sans-serif;
   --text: "Onest", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --fs-meta: 0.75rem;
@@ -99,8 +103,11 @@ h1, h2 { hyphens: auto; }
 .tab.on { color: var(--pine); font-weight: 600; }
 .tab .dot { position: absolute; top: 4px; right: calc(50% - 20px); width: 8px; height: 8px; border-radius: 50%; background: var(--rowan); box-shadow: 0 0 0 2px var(--scr); }
 .brand { display: flex; align-items: center; gap: 12px; min-height: var(--tap); padding: 0 12px; margin-bottom: 16px; color: var(--ink); text-decoration: none; font: 600 var(--fs-body)/1.2 var(--display); letter-spacing: -0.01em; }
-.brand-mark { width: 24px; height: 24px; border-radius: 8px; background: var(--pine); display: grid; place-items: center; }
-.brand-mark::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--lamp); }
+/* Logo: one symbol in index.html (#logo); its three colours follow the theme and the surface it sits on. */
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.logo { width: 28px; height: 28px; flex: none; }
+.logo-hero { width: 64px; height: 64px; display: block; margin-bottom: 16px; }
+.lb { fill: var(--logo-body); } .lf { fill: var(--logo-face); } .li { fill: var(--logo-ink); }
 .side-nav { display: grid; gap: 4px; }
 .side-nav a { display: flex; align-items: center; gap: 12px; min-height: var(--tap); padding: 0 12px; border-radius: 12px; color: var(--ink); text-decoration: none; position: relative; }
 .side-nav a svg { width: 24px; height: 24px; color: var(--muted); }
@@ -255,7 +262,7 @@ fieldset.field > legend { padding: 0; }
 .tip b { font-weight: 600; }
 .tip .btn { margin-left: auto; }
 
-/* «Мамы рядом» (List): search, one Filters control, active chips, framed rows, pager */
+/* «Поблизости» (List): search, one Filters control, active chips, framed rows, pager */
 .moms .head { flex-wrap: wrap; align-items: center; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 0 0 8px; }
 .search { flex: 1 1 100%; display: grid; gap: 4px; }
@@ -431,7 +438,7 @@ fieldset.field > legend { padding: 0; }
   .wiz-side { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 40px; padding: 32px clamp(24px, 3vw, 56px) 32px; background: var(--band); color: var(--band-ink); }
   .wiz-side :focus-visible { outline-color: var(--lamp); }
   .wiz-side .brand { color: var(--band-ink); padding: 0; margin: 0; }
-  .wiz-side .brand-mark { background: var(--band-line); }
+  .wiz-side .brand { --logo-body: #cfeadf; --logo-face: #ffffff; --logo-ink: var(--band); }
   .wiz-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
   .wiz-steps a, .wiz-steps .li { display: flex; align-items: center; gap: 16px; min-height: 48px; color: var(--band-muted); text-decoration: none; border-radius: 12px; }
   .wiz-steps .num { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--band-line); display: grid; place-items: center; font-size: var(--fs-2nd); font-weight: 600; }
