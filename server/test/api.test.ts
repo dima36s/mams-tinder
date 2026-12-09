@@ -63,17 +63,24 @@ describe('prototype files', () => {
     const res = await get('/');
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/html');
-    expect(res.headers.get('content-security-policy')).toContain("script-src 'self'");
+    const csp = res.headers.get('content-security-policy') ?? '';
+    expect(csp).toContain("script-src 'self';");
+    expect(csp).toContain("style-src 'self' https://fonts.googleapis.com;");
+    expect(csp).toContain("style-src-attr 'unsafe-inline';");
+    expect(csp).not.toContain("style-src 'self' 'unsafe-inline'");
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(await res.text()).toContain('js/places.js');
   });
 
-  test('scripts and styles are served', async () => {
+  test('scripts, styles and icons are served', async () => {
     expect((await get('/js/places.js')).status).toBe(200);
+    expect((await get('/icons/logo.svg')).status).toBe(200);
+    expect((await get('/icons/icon-192.png')).status).toBe(200);
     expect((await get('/css/styles.css')).headers.get('content-type')).toContain('text/css');
   });
 
-  for (const path of ['/.git/config', '/server/src/app.ts', '/js/../server/src/app.ts', '/js/%2e%2e/.git/config', '/js/..%2f.git/config', '/README.md', '/js/missing.js', '/css/']) {
+  for (const path of ['/.git/config', '/server/src/app.ts', '/js/../server/src/app.ts', '/js/%2e%2e/.git/config', '/js/..%2f.git/config', '/README.md', '/js/missing.js', '/css/',
+    '/js/%252e%252e/.git/config', '/js\\..\\.git\\config', '/js/..%5c.git%5cconfig', '/js/places.js%00.html', '/icons/logo.brief.md', '/server/db/migrations/001_places.sql', '/.env']) {
     test(`does not serve ${path}`, async () => {
       expect((await get(path)).status).toBe(404);
     });

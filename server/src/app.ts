@@ -3,9 +3,10 @@ import type { SQL } from 'bun';
 import { join, normalize, sep } from 'node:path';
 
 export const SITE_DIR = join(import.meta.dir, '..', '..');
-// Наружу отдаются только эти файлы и папки прототипа — не .git, не server/, не документы.
-const PUBLIC = /^\/(index\.html|manifest\.webmanifest|(css|js|icons)\/[A-Za-z0-9._-]+)$/;
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+// Наружу отдаются только файлы прототипа нужных типов — не .git, не server/, не документы и заметки рядом с иконками.
+const PUBLIC = /^\/(index\.html|manifest\.webmanifest|css\/[A-Za-z0-9_-]+\.css|js\/[A-Za-z0-9_-]+\.js|icons\/[A-Za-z0-9_-]+\.(svg|png))$/;
+// style-src-attr: the templates set ~20 style attributes; style blocks and <style> injected by anyone stay blocked.
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', ...headers } });
