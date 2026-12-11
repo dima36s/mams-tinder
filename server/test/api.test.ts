@@ -4,6 +4,8 @@ import { createApp } from '../src/app';
 import { migrate } from '../src/migrate';
 import { seedPlaces } from '../src/seed';
 import { freshDb } from './helpers';
+import { unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 
 let sql: SQL;
 let app: ReturnType<typeof createApp>;
@@ -79,8 +81,20 @@ describe('prototype files', () => {
     expect((await get('/css/styles.css')).headers.get('content-type')).toContain('text/css');
   });
 
+  test('district place files are served as JSON', async () => {
+    const path = join(import.meta.dir, '..', '..', 'data', 'places', 'zz-test.json');
+    await Bun.write(path, '{"v":1}');
+    try {
+      const res = await get('/data/places/zz-test.json');
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toContain('application/json');
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    } finally { await unlink(path); }
+  });
+
   for (const path of ['/.git/config', '/server/src/app.ts', '/js/../server/src/app.ts', '/js/%2e%2e/.git/config', '/js/..%2f.git/config', '/README.md', '/js/missing.js', '/css/',
-    '/js/%252e%252e/.git/config', '/js\\..\\.git\\config', '/js/..%5c.git%5cconfig', '/js/places.js%00.html', '/icons/logo.brief.md', '/server/db/migrations/001_places.sql', '/.env']) {
+    '/js/%252e%252e/.git/config', '/js\\..\\.git\\config', '/js/..%5c.git%5cconfig', '/js/places.js%00.html', '/icons/logo.brief.md', '/server/db/migrations/001_places.sql', '/.env',
+    '/data/places/README.md', '/data/places/../../.env', '/data/places/%2e%2e/%2e%2e/.env', '/data/places/a.json.bak', '/data/places/sub/a.json', '/data/places/A B.json']) {
     test(`does not serve ${path}`, async () => {
       expect((await get(path)).status).toBe(404);
     });

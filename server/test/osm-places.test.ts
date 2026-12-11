@@ -1,0 +1,152 @@
+import { expect, test } from 'bun:test';
+import { collect, fileName, mergeFeatures, simplify, streetOn, toFile } from '../scripts/osm-places/build';
+import { featuresQuery, findQuery, nameArg, pickBoundary } from '../scripts/osm-places/overpass';
+import fixture from './fixtures/overpass-places.json';
+
+const meta = { id: 'test/testovyy', name: 'Тестовый район', city: 'Тест', date: '2026-12-11' };
+const file = () => toFile(collect(fixture.elements), meta);
+const byName = () => Object.fromEntries(file().places.map(p => [p.n, p]));
+
+test('a street gets the right preposition and case', () => {
+  const cases: [string, string | null][] = [
+    ['улица Павла Шаманова', 'на улице Павла Шаманова'],
+    ['Академическая улица', 'на Академической улице'],
+    ['проспект Ленина', 'на проспекте Ленина'],
+    ['Комсомольский проспект', 'на Комсомольском проспекте'],
+    ['Тверской бульвар', 'на Тверском бульваре'],
+    ['Сиреневый бульвар', 'на Сиреневом бульваре'],
+    ['переулок Чайковского', 'в переулке Чайковского'],
+    ['Тихий переулок', 'в Тихом переулке'],
+    ['Средний проспект', 'на Среднем проспекте'],
+    ['набережная реки Исети', 'на набережной реки Исети'],
+    ['Красная площадь', 'на Красной площади'],
+    ['Ленинградское шоссе', 'на Ленинградском шоссе'],
+    ['Верхняя улица', 'на Верхней улице'],
+    ['Малая Бронная улица', 'на Малой Бронной улице'],
+    ['2-я Новая улица', 'на 2-й Новой улице'],
+    ['улица 8 Марта', 'на улице 8 Марта'],
+    ['Восточная', null]
+  ];
+  for (const [name, want] of cases) expect(streetOn(name)).toBe(want);
+});
+
+test('places keep real names; a name without its kind gets the kind in front', () => {
+  const p = byName();
+  expect(p['Парк Зелёная роща']?.t).toBe('Парк');
+  expect(p['Парк «Берёзки»']?.t).toBe('Парк');
+  expect(p['Площадка «Радуга»']?.t).toBe('Площадка');
+  expect(p['Дом культуры Урал']?.t).toBe('ДК');
+  expect(p['ТЦ «Гринвич»']?.t).toBe('ТЦ');
+  expect(p['Сад Победы']?.t).toBe('Сад');
+  expect(p['Площадь Труда']?.t).toBe('Площадь');
+  expect(p['Стадион Юность']?.t).toBe('Стадион');
+});
+
+test('a place without a name is named by the nearest street, and marked as named by us', () => {
+  const p = byName();
+  expect(p['Сквер на улице Павла Шаманова']).toMatchObject({ t: 'Сквер', g: 1 });
+  expect(p['Стадион на Академической улице']).toMatchObject({ t: 'Стадион', g: 1 });
+  expect(p['Парк Зелёная роща'].g).toBeUndefined();
+});
+
+test('an embankment street becomes a place to walk', () => {
+  expect(byName()['Набережная реки Исети']).toMatchObject({ t: 'Набережная' });
+});
+
+test('dropped: duplicates (ё = е), broken names, tiny or far unnamed spots, private gardens, centres that are not a ДК', () => {
+  const names = file().places.map(p => p.n);
+  expect(names.filter(n => /зел[её]ная роща/i.test(n))).toEqual(['Парк Зелёная роща']);
+  expect(names.some(n => n.includes('\u0000') || n.includes('Сосн'))).toBe(false);
+  expect(names).not.toContain('Центр соседей');
+  expect(names.filter(n => n.startsWith('Сквер') || n.startsWith('Парк на'))).toEqual(['Сквер на улице Павла Шаманова']);
+  expect(names.filter(n => n.startsWith('Сад'))).toEqual(['Сад Победы']);
+  expect(names).toHaveLength(11);
+});
+
+test('everything lands inside the 360×290 scheme, with metres per unit', () => {
+  const f = file();
+  expect(f.box).toEqual([360, 290]);
+  expect(f.k).toBeGreaterThan(7.5);
+  expect(f.k).toBeLessThan(9);
+  for (const p of f.places) {
+    expect(p.x).toBeGreaterThanOrEqual(0); expect(p.x).toBeLessThanOrEqual(360);
+    expect(p.y).toBeGreaterThanOrEqual(0); expect(p.y).toBeLessThanOrEqual(290);
+  }
+  // North is up: the embankment (north edge) is above the avenue (south part).
+  const p = byName();
+  expect(p['Набережная реки Исети'].y).toBeLessThan(p['Площадь Труда'].y);
+});
+
+test('streets are merged by name, with a few points each, for search', () => {
+  const s = Object.fromEntries(file().streets.map(x => [x.n, x.p]));
+  expect(Object.keys(s).sort((a, b) => a.localeCompare(b, 'ru'))).toEqual(
+    ['Академическая улица', 'набережная реки Исети', 'проспект Ленина', 'Тихий переулок', 'улица Павла Шаманова'].sort((a, b) => a.localeCompare(b, 'ru')));
+  expect(s['улица Павла Шаманова'].length).toBeGreaterThanOrEqual(2);
+  expect(s['улица Павла Шаманова'].length).toBeLessThanOrEqual(10);
+  for (const pts of Object.values(s)) for (const [x, y] of pts) { expect(Number.isInteger(x)).toBe(true); expect(Number.isInteger(y)).toBe(true); }
+});
+
+test('the scheme shapes are plain SVG paths: only M, L, Z and integers', () => {
+  const { shape } = file();
+  for (const k of ['edge', 'green', 'water', 'river', 'major', 'roads'] as const) {
+    expect(shape[k]).toMatch(/^[MLZ0-9 -]*$/);
+  }
+  for (const k of ['edge', 'green', 'water', 'river', 'major', 'roads'] as const) expect(shape[k].length).toBeGreaterThan(0);
+});
+
+test('a straight line of points collapses to its ends', () => {
+  expect(simplify([[0, 0], [1, 0.01], [2, 0], [3, 0]], 0.5)).toEqual([[0, 0], [3, 0]]);
+  expect(simplify([[0, 0], [1, 5], [2, 0]], 0.5)).toEqual([[0, 0], [1, 5], [2, 0]]);
+});
+
+test('a city file is the districts put together: places once, streets merged', () => {
+  const a = collect(fixture.elements);
+  const merged = mergeFeatures([a, a]);
+  const f = toFile(merged, { ...meta, id: 'test' });
+  expect(f.places.map(p => p.n).sort()).toEqual(file().places.map(p => p.n).sort());
+  expect(f.streets).toHaveLength(5);
+});
+
+test('file names come from ids, nothing else', () => {
+  expect(fileName('ekaterinburg/akademicheskiy')).toBe('ekaterinburg__akademicheskiy.json');
+  expect(fileName('voronezh')).toBe('voronezh.json');
+  for (const bad of ['../x', 'a/b/c', 'A B', '', 'a/../b', 'a/']) expect(() => fileName(bad)).toThrow();
+});
+
+test('names going into a query are letters, digits, spaces, hyphens and «» only', () => {
+  expect(nameArg('Академический район')).toBe('Академический район');
+  expect(nameArg('Ростов-на-Дону')).toBe('Ростов-на-Дону');
+  for (const bad of ['', 'район"];out;', 'a'.repeat(61), 'Арбат\n', 'x.*', 'a|b']) expect(() => nameArg(bad)).toThrow();
+});
+
+test('a district is looked up by name near its city; a city by its centre', () => {
+  const d = findQuery({ kind: 'district', name: 'Академический район', lat: 56.84, lon: 60.61 });
+  expect(d).toContain('Академический');
+  expect(d).toContain('around:40000,56.84,60.61');
+  expect(d).toContain('[out:json]');
+  const c = findQuery({ kind: 'city', name: 'Воронеж', lat: 51.67, lon: 39.2 });
+  expect(c).toContain('is_in(51.67,39.2)');
+  expect(c).toContain('Воронеж');
+});
+
+test('the boundary picked is the district level, or the widest city level', () => {
+  const els = [
+    { type: 'relation', id: 1, tags: { name: 'муниципальный округ Арбат', admin_level: '9' } },
+    { type: 'relation', id: 2, tags: { name: 'район Арбат', admin_level: '8' } }
+  ];
+  expect(pickBoundary(els, 'district')?.id).toBe(2);
+  const cities = [
+    { type: 'relation', id: 3, tags: { name: 'Воронеж', admin_level: '8' } },
+    { type: 'relation', id: 4, tags: { name: 'городской округ Воронеж', admin_level: '6' } }
+  ];
+  expect(pickBoundary(cities, 'city')?.id).toBe(4);
+  expect(pickBoundary([], 'city')).toBeNull();
+});
+
+test('features are asked for inside the boundary area', () => {
+  const q = featuresQuery(123);
+  expect(q).toContain('area(id:3600000123)');
+  expect(q).toContain('leisure');
+  expect(q).toContain('highway');
+  expect(q).toContain('rel(id:123)');
+});

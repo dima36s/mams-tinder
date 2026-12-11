@@ -4,6 +4,15 @@
 // Приоритеты P0 — из опроса 16 пользователей (декабрь 2026): поиск мам с фильтрами, статус видимости, запрос перед чатом.
 {
   const D = window.MR_DATA;
+  const GEO = window.MR_GEO;
+  // Real places come from the district's OpenStreetMap file (data/places/). Without one the made-up places stay, as an example.
+  // Demo moms and walks keep their slot (park, river…) so they can be moved into real places of any district.
+  const ZONES0 = JSON.parse(JSON.stringify(D.zones));
+  D.moms.forEach(m => { m.slot = m.zone; });
+  D.walks.forEach(w => { w.slot = w.zone; w.pin0 = w.pin; });
+  let G = null;    // the district's file, checked by GEO.check
+  let near = null; // «Рядом с …» in the search: a street or a place. Never saved.
+  let booted = false; // the first screen is shown once the district's places are in (or 2.5 s passed)
   const KEY = 'mama-ryadom-proto-v1';
   const view = document.getElementById('view');
   const tabbar = document.getElementById('tabbar');
@@ -27,7 +36,8 @@
   const hhmm = d => d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
   const momById = id => D.moms.find(m => m.id === id);
   // Places of the district: the set zones plus places moms added (yours are in S.places). Reported ones are hidden for you.
-  const allZones = () => D.zones.concat(S.places).filter(z => !S.hiddenPlaces.includes(z.id));
+  const placeKey = () => S.district || (S.city && S.city.id) || '';
+  const allZones = () => D.zones.concat(S.places.filter(p => !p.dist || p.dist === placeKey())).filter(z => !S.hiddenPlaces.includes(z.id));
   const zoneById = id => allZones().find(z => z.id === id) || D.zones.concat(S.places).find(z => z.id === id) || D.zones[0];
   // «Место встречи»: место района (zone) или точка на схеме (pin), плюс короткое уточнение. o — прогулка, черновик или выбор.
   const placeName = o => o.zone ? zoneById(o.zone).name : o.pin ? 'Точка на карте' : '';
@@ -143,7 +153,8 @@
       }
     }
   } catch (e) { /* storage blocked: start fresh */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
+  // The search text is not saved: it can hold a street.
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...S, filters: { ...S.filters, q: '' } })); } catch (e) { /* ignore */ } };
   syncKids(); save();
   let current = 'welcome';
   let draft = {};
@@ -203,8 +214,11 @@
       && (!f.zones.length || f.zones.includes(m.zone))
       && (!f.times.length || m.times.some(t => f.times.includes(t)))
       && (!q || norm([m.name, m.about, m.interests.join(' ')].join(' ')).includes(q)))
-      .sort((a, b) => (!!liveOf(b.id) - !!liveOf(a.id)) || (matches(b) - matches(a)) || (common(b).length - common(a).length));
+      .sort((a, b) => near ? nearM(a) - nearM(b) || (!!liveOf(b.id) - !!liveOf(a.id))
+        : (!!liveOf(b.id) - !!liveOf(a.id)) || (matches(b) - matches(a)) || (common(b).length - common(a).length));
   };
+  // Metres from the street or place in the search to the mom's usual place.
+  const nearM = m => { const z = zoneById(m.zone); return GEO.distM(geoK(), near.pts, z.x, z.y); };
   const cityName = () => S.city ? S.city.name : '';
   const region = () => S.city && S.city.region ? S.city.region : '';
   const allWalks = () => D.walks.concat(S.myWalks).filter(w => !S.blocked.includes(w.host));
@@ -286,12 +300,29 @@
     if (S.walking && S.walking.zone) counts[S.walking.zone] = (counts[S.walking.zone] || 0) + 1;
     return counts;
   };
-  const labelPos = z => { const half = Math.min(z.name.length * 3.6 + 6, 150); return [Math.min(Math.max(z.x, half), 360 - half), z.y > 250 ? z.y - 20 : z.y + 30]; };
+  const labelPos = z => { const l = GEO.labelAt(z.name, z.x, z.y); return [l.lx, l.ly]; };
   // o.pick — a scheme to choose on (no counts, no yard point); o.sel — the chosen place; o.pin — a point, drawn with id o.pinId; o.tap === false — not tappable.
-  const mapSvg = (o = {}) => {
-    const pick = !!o.pick;
+  // Which places get a name and a button on the scheme. A real district has dozens, so not all: the chosen and busy ones,
+  // places moms named and the yard first, then the biggest, while their names do not overlap.
+  const SCHEME_LABELS = 9;
+  const schemeZones = (pick, sel) => {
+    const counts = pick ? {} : zoneCounts(), zs = pick ? listZones() : allZones();
+    if (!G) return zs.map(z => ({ z, label: true, n: counts[z.id] || 0 }));
+    const usual = new Set(pick ? [] : momsFiltered().map(m => m.zone));
+    const must = z => z.id === sel || (S.walking && S.walking.zone === z.id) || (near && near.id === z.id) || counts[z.id] || usual.has(z.id) || z.by || z.kind === 'point';
+    const order = [...zs].sort((a, b) => (must(b) ? 1 : 0) - (must(a) ? 1 : 0) || (counts[b.id] || 0) - (counts[a.id] || 0) || (a.rank ?? 999) - (b.rank ?? 999));
+    const boxes = [];
+    return order.map(z => {
+      const { box } = GEO.labelAt(z.name, z.x, z.y);
+      const free = boxes.every(b => !GEO.overlap(box, b));
+      const label = !!must(z) || (free && boxes.length < SCHEME_LABELS);
+      if (label) boxes.push(box);
+      return { z, label, n: counts[z.id] || 0 };
+    });
+  };
+  // The example drawing, shown only when the district has no OpenStreetMap file.
+  const exampleMap = () => {
     let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-    const counts = pick ? {} : zoneCounts();
     let trees = '';
     for (let i = 0; i < 26; i++) {
       const x = 200 + rnd() * 145, y = 168 + rnd() * 112;
@@ -299,29 +330,7 @@
       trees += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(5 + rnd() * 5).toFixed(1)}" fill="var(--tree)" opacity="${(0.65 + rnd() * 0.35).toFixed(2)}"/>`;
     }
     const house = (x, y, w, h) => `<rect x="${x}" y="${y + 4}" width="${w}" height="${h}" rx="3" fill="var(--house)"/><rect x="${x}" y="${y}" width="${w}" height="${h - 4}" rx="3" fill="var(--house-top)" stroke="var(--house)"/>`;
-    const zones = (pick ? listZones() : allZones()).map(z => {
-      const n = counts[z.id] || 0;
-      // A place a mom added, or a yard, is an area of about 200 m, never a point.
-      const area = z.by || z.kind === 'point' ? `<circle cx="${z.x}" cy="${z.y}" r="24" fill="var(--lamp)" opacity=".16" stroke="var(--lamp-edge)" stroke-dasharray="3 4"/>` : '';
-      const [lx, ly] = labelPos(z);
-      const mine = pick ? o.sel === z.id : S.walking && S.walking.zone === z.id;
-      const glow = n ? `<circle cx="${z.x}" cy="${z.y}" r="34" fill="var(--lamp)" opacity=".45" filter="url(#soft)"/>` : '';
-      const ring = mine ? `<circle cx="${z.x}" cy="${z.y}" r="21" fill="none" stroke="var(--pine)" stroke-width="2.5" stroke-dasharray="4 4"/>` : '';
-      const dot = n ? `<circle cx="${z.x}" cy="${z.y}" r="13" fill="var(--lamp)" stroke="var(--lamp-edge)"/><text class="count" x="${z.x}" y="${z.y + 4}" text-anchor="middle">${n}</text>`
-        : `<circle cx="${z.x}" cy="${z.y}" r="5" fill="var(--muted)" opacity=".5"/>`;
-      return `<g>${area}${glow}${ring}${dot}<text x="${lx}" y="${ly}" text-anchor="middle">${esc(z.name)}</text></g>`;
-    }).join('');
-    const pin = o.pin ? `<circle id="${o.pinId}" cx="${o.pin.x}" cy="${o.pin.y}" r="22" fill="var(--lamp)" opacity=".6" stroke="var(--pine)" stroke-width="2" stroke-dasharray="4 4"/><circle cx="${o.pin.x}" cy="${o.pin.y}" r="4" fill="var(--pine)"/>` : '';
-    // Your own walk at a point: others see an area around it, without the point itself.
-    const wp = !pick && S.walking && S.walking.pin;
-    const me = wp ? `<g><circle cx="${wp.x}" cy="${wp.y}" r="24" fill="var(--lamp)" opacity=".16" stroke="var(--lamp-edge)" stroke-dasharray="3 4"/><circle cx="${wp.x}" cy="${wp.y}" r="21" fill="none" stroke="var(--pine)" stroke-width="2.5" stroke-dasharray="4 4"/><circle cx="${wp.x}" cy="${wp.y}" r="13" fill="var(--lamp)" stroke="var(--lamp-edge)"/><text class="count" x="${wp.x}" y="${wp.y + 4}" text-anchor="middle">1</text><text x="${Math.min(Math.max(wp.x, 40), 320)}" y="${wp.y > 250 ? wp.y - 20 : wp.y + 30}" text-anchor="middle">Вы гуляете</text></g>` : '';
-    const total = Object.values(counts).reduce((a, b) => a + b, 0) + (wp ? 1 : 0);
-    const say = pick ? (o.tap === false ? 'Схема района с точкой места встречи.' : 'Схема района: нажмите на место, чтобы выбрать его, или на пустое место, чтобы поставить точку.')
-      : `Схема района: сейчас ${plural(total, ['гуляет', 'гуляют', 'гуляют'])} ${total} ${plural(total, ['мама', 'мамы', 'мам'])}. Точное место не показывается, только зона.`;
-    return `<svg viewBox="0 0 360 290" ${o.tap === false ? '' : 'data-act="map-tap"'} role="img" aria-label="${say}">
-      <defs><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter></defs>
-      <rect width="360" height="290" fill="var(--ground)"/>
-      <path d="M176 0 C214 30 262 34 360 30 V0 Z" fill="var(--water)"/>
+    return `      <path d="M176 0 C214 30 262 34 360 30 V0 Z" fill="var(--water)"/>
       <path d="M176 0 C214 30 262 34 360 30" fill="none" stroke="var(--road)" stroke-width="6"/>
       <rect x="0" y="146" width="360" height="12" fill="var(--road)"/>
       <rect x="166" y="0" width="12" height="290" fill="var(--road)"/>
@@ -333,15 +342,46 @@
       ${house(20, 172, 86, 40)}
       <rect x="20" y="222" width="130" height="56" rx="10" fill="var(--park)" opacity=".7"/>
       <rect x="40" y="234" width="90" height="32" rx="16" fill="none" stroke="var(--road)" stroke-width="2"/>
-      ${house(196, 52, 48, 36)}${house(258, 60, 40, 30)}${house(310, 54, 40, 40)}
-      ${zones}${me}${pin}
+      ${house(196, 52, 48, 36)}${house(258, 60, 40, 30)}${house(310, 54, 40, 40)}`;
+  };
+  const geoK = () => G ? G.k : 6; // metres per scheme unit; the example scheme is about two kilometres wide
+  const mapSvg = (o = {}) => {
+    const pick = !!o.pick;
+    const counts = pick ? {} : zoneCounts();
+    const zones = schemeZones(pick, o.sel).map(({ z, label, n }) => {
+      // A place without a name on the scheme is a small dot: it is in the list and the search.
+      if (!label) return `<circle cx="${z.x}" cy="${z.y}" r="3.5" fill="var(--muted)" opacity=".45"/>`;
+      // A place a mom added, or a yard, is an area of about 200 m, never a point.
+      const area = z.by || z.kind === 'point' ? `<circle cx="${z.x}" cy="${z.y}" r="24" fill="var(--lamp)" opacity=".16" stroke="var(--lamp-edge)" stroke-dasharray="3 4"/>` : '';
+      const [lx, ly] = labelPos(z);
+      const mine = pick ? o.sel === z.id : S.walking && S.walking.zone === z.id;
+      const glow = n ? `<circle cx="${z.x}" cy="${z.y}" r="34" fill="var(--lamp)" opacity=".45" filter="url(#soft)"/>` : '';
+      const ring = mine ? `<circle cx="${z.x}" cy="${z.y}" r="21" fill="none" stroke="var(--pine)" stroke-width="2.5" stroke-dasharray="4 4"/>` : '';
+      const dot = n ? `<circle cx="${z.x}" cy="${z.y}" r="13" fill="var(--lamp)" stroke="var(--lamp-edge)"/><text class="count" x="${z.x}" y="${z.y + 4}" text-anchor="middle">${n}</text>`
+        : `<circle cx="${z.x}" cy="${z.y}" r="5" fill="var(--muted)" opacity=".5"/>`;
+      return `<g>${area}${glow}${ring}${dot}<text x="${lx}" y="${ly}" text-anchor="middle">${esc(z.name)}</text></g>`;
+    }).join('');
+    // «Рядом с …» from the search: the street's points, or a ring round the place.
+    const nearMark = !pick && near ? `<g id="near-mark">${near.kind === 'street'
+      ? near.pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5" fill="var(--paper)" stroke="var(--pine)" stroke-width="2.5"/>`).join('')
+      : `<circle cx="${near.pts[0][0]}" cy="${near.pts[0][1]}" r="24" fill="none" stroke="var(--pine)" stroke-width="2.5"/>`}</g>` : '';
+    const pin = o.pin ? `<circle id="${o.pinId}" cx="${o.pin.x}" cy="${o.pin.y}" r="22" fill="var(--lamp)" opacity=".6" stroke="var(--pine)" stroke-width="2" stroke-dasharray="4 4"/><circle cx="${o.pin.x}" cy="${o.pin.y}" r="4" fill="var(--pine)"/>` : '';
+    // Your own walk at a point: others see an area around it, without the point itself.
+    const wp = !pick && S.walking && S.walking.pin;
+    const me = wp ? `<g><circle cx="${wp.x}" cy="${wp.y}" r="24" fill="var(--lamp)" opacity=".16" stroke="var(--lamp-edge)" stroke-dasharray="3 4"/><circle cx="${wp.x}" cy="${wp.y}" r="21" fill="none" stroke="var(--pine)" stroke-width="2.5" stroke-dasharray="4 4"/><circle cx="${wp.x}" cy="${wp.y}" r="13" fill="var(--lamp)" stroke="var(--lamp-edge)"/><text class="count" x="${wp.x}" y="${wp.y + 4}" text-anchor="middle">1</text><text x="${Math.min(Math.max(wp.x, 40), 320)}" y="${wp.y > 250 ? wp.y - 20 : wp.y + 30}" text-anchor="middle">Вы гуляете</text></g>` : '';
+    const total = Object.values(counts).reduce((a, b) => a + b, 0) + (wp ? 1 : 0);
+    const say = pick ? (o.tap === false ? 'Схема района с точкой места встречи.' : 'Схема района: нажмите на место, чтобы выбрать его, или на пустое место, чтобы поставить точку.')
+      : `Схема района: сейчас ${plural(total, ['гуляет', 'гуляют', 'гуляют'])} ${total} ${plural(total, ['мама', 'мамы', 'мам'])}. Точное место не показывается, только зона.`;
+    return `<svg viewBox="0 0 360 290" ${o.tap === false ? '' : 'data-act="map-tap"'} role="img" aria-label="${say}">
+      <defs><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter></defs>
+      <rect width="360" height="290" fill="var(--ground)"/>
+      ${G ? GEO.layers(G.shape) : exampleMap()}
+      ${zones}${nearMark}${me}${pin}
     </svg>`;
   };
 
   const zoneHits = () => {
-    const counts = zoneCounts();
-    return allZones().map(z => {
-      const n = counts[z.id] || 0;
+    return schemeZones(false).filter(x => x.label).map(({ z, n }) => {
       const say = n ? `${plural(n, ['гуляет', 'гуляют', 'гуляют'])} ${n} ${plural(n, ['мама', 'мамы', 'мам'])}` : 'сейчас никто не гуляет';
       return `<button class="zone-hit" data-act="zone-open" data-id="${esc(z.id)}" style="left:clamp(48px,${(z.x / 3.6).toFixed(2)}%,calc(100% - 48px));top:clamp(38px,${((z.y + 12) / 2.9).toFixed(2)}%,calc(100% - 38px))" aria-label="${esc(z.name)}: ${say}. Открыть место" aria-haspopup="dialog"></button>`;
     }).join('');
@@ -394,6 +434,7 @@
       <p>${esc(m.kidNote)}. Обычно: ${esc(lc(zoneById(m.zone).name))}, ${esc(m.times.join(', ').toLowerCase())}${m.near ? '. Соседний район' : ''}</p>
       ${rel === 'in' ? '<p class="match">Хочет познакомиться с вами</p>' : rel === 'out' ? '<p>Запрос отправлен, ждём ответа</p>' : ''}
       ${live ? `<p class="live-line"><span class="ldot" aria-hidden="true"></span>Гуляет сейчас: ${esc(zoneById(m.zone).name)}, ещё ${live.left} мин</p>` : ''}
+      ${near ? `<p class="near-line">${GEO.say(nearM(m))} от ${near.kind === 'street' ? 'выбранной улицы' : 'выбранного места'}</p>` : ''}
       <p>Интересы: ${esc(ints)}</p>
       ${same || both.length ? `<p class="match">Общее с вами: ${esc([same ? `дети ${m.kid}` : '', both.length ? `${both.length} ${plural(both.length, ['интерес', 'интереса', 'интересов'])}` : ''].filter(Boolean).join(', '))}</p>` : ''}</span>${chev}</a>`;
   };
@@ -789,17 +830,31 @@
       <div class="live"><button class="${S.walking ? 'on' : ''}" data-act="${S.walking ? 'stop-walk' : 'start-walk'}"><span class="pulse"></span>${S.walking ? 'Закончить прогулку' : 'Гуляю сейчас'}</button></div>
       <p class="live-note" aria-live="polite">${S.walking ? `Вы гуляете: ${esc(placeLabel(S.walking))}, ещё ${walkLeft()} мин. Мамы района видят только ${S.walking.zone ? 'это место' : 'область вокруг точки'}, без адреса.` : 'На схеме места района и области вокруг точек. Точный адрес не видит никто.'}</p>
       <p class="hint map-hint">Нажмите на место — увидите, кто там гуляет. Нажмите на пустое место схемы, чтобы добавить своё.</p>
+      <p class="small muted osm-note">${G ? 'Карта и названия мест: © участники OpenStreetMap.' : 'Места этого района ещё не загружены из карты — на схеме пример.'}</p>
       <div class="add-row">${addPlaceBtn('map')}</div></div>`;
     return `<div class="group" id="moms-list">${n ? list.map(momRow).join('')
+      : S.filters.q && lastSuggest.length ? `<div class="empty"><h3>По имени и интересам никого</h3><p>Если это улица или место — выберите его в подсказках выше: мамы выстроятся по расстоянию.</p></div>`
       : `<div class="empty"><h3>С такими фильтрами никого нет</h3><p>Уберите часть фильтров или добавьте соседние районы.</p><button class="btn sm" data-act="f-reset">Сбросить фильтры</button></div>`}</div>
-      <p class="small muted sort-note">Сначала мамы, которые гуляют сейчас, затем с детьми вашего возраста.</p>
+      <p class="small muted sort-note">${near ? `Сначала мамы, которые обычно гуляют ближе к «${esc(near.name)}».` : 'Сначала мамы, которые гуляют сейчас, затем с детьми вашего возраста.'}</p>
       <nav class="pager" aria-label="Страницы списка"><button class="btn sm ghost" disabled>Назад</button><span class="small">Показаны ${n} из ${n}</span><button class="btn sm ghost" disabled>Далее</button></nav>`;
   };
   const filterChips = () => {
     const f = S.filters, label = (k, v) => k === 'zones' ? zoneById(v).name : v;
     const chips = [...(f.wide ? [['wide', '1', 'И соседние районы']] : []), ...FILTERS.flatMap(([k]) => f[k].map(v => [k, v, label(k, v)]))];
-    return chips.length ? chips.map(([k, v, l]) => `<button class="fchip" data-act="f-remove" data-k="${k}" data-v="${esc(v)}" aria-label="Убрать фильтр: ${esc(l)}">${esc(l)}${I.x}</button>`).join('') + (chips.length > 1 ? '<button class="back" data-act="f-reset">Сбросить все</button>' : '') : '';
+    const nearChip = near ? `<button class="fchip" data-act="near-clear" aria-label="Убрать: рядом с «${esc(near.name)}»">Рядом: ${esc(near.name)}${I.x}</button>` : '';
+    return nearChip + (chips.length ? chips.map(([k, v, l]) => `<button class="fchip" data-act="f-remove" data-k="${k}" data-v="${esc(v)}" aria-label="Убрать фильтр: ${esc(l)}">${esc(l)}${I.x}</button>`).join('') + (chips.length > 1 ? '<button class="back" data-act="f-reset">Сбросить все</button>' : '') : '');
   };
+  // Streets and places of the district for what is typed. A house number is not needed and not kept.
+  let lastSuggest = [];
+  const suggestHtml = q => {
+    const { items, house } = GEO.suggest(allZones().filter(z => z.kind !== 'point'), G ? G.streets : [], q || '');
+    lastSuggest = items;
+    if (!items.length) return '';
+    return `<span class="lbl" id="sg-lbl">Улицы и места района</span><div class="group" role="group" aria-labelledby="sg-lbl">${items.map((it, i) => `<button class="row link" data-act="near-pick" data-i="${i}">
+      <span class="row-ico" aria-hidden="true">${I.near}</span><span class="grow"><h3>${esc(it.name)}</h3><p>${it.kind === 'street' ? 'Улица: покажем мам рядом с ней' : `${esc(placeKind(zoneById(it.id)) || 'Место района')}: покажем мам рядом`}</p></span></button>`).join('')}</div>
+      ${house ? '<p class="hint">Номер дома не нужен: ищем по улице, а дом никому не показываем и не сохраняем.</p>' : ''}`;
+  };
+  const showSuggest = q => { const el = document.getElementById('moms-suggest'); if (!el) return; const h = suggestHtml(q); el.innerHTML = h; el.hidden = !h; };
   const refreshMoms = () => {
     const r = document.getElementById('moms-results'), c = document.getElementById('moms-chips'), b = document.getElementById('f-count');
     if (r) r.innerHTML = momsResults();
@@ -815,10 +870,11 @@
       ${ask ? `<div class="panel lamp"><h3>Как прошла прогулка с ${esc(ask.ins)}?</h3><p>Подтвердите встречу. Так мамы видят, что с вами уже гуляли, а мы понимаем, что приложение работает.</p>
         <div class="row-btns"><button class="btn sm" data-act="met" data-v="yes">Подтвердить встречу</button><button class="btn sm ghost" data-act="met" data-v="no">Пропустить</button></div></div>` : ''}
       <div class="toolbar">
-        <div class="search"><label for="moms-q">Поиск</label><div class="search-box">${I.search}<input id="moms-q" class="input" type="search" enterkeyhint="search" placeholder="Имя или интерес" value="${esc(S.filters.q)}" autocomplete="off" aria-keyshortcuts="/"></div></div>
+        <div class="search"><label for="moms-q">Поиск</label><div class="search-box">${I.search}<input id="moms-q" class="input" type="search" enterkeyhint="search" placeholder="Имя, интерес, улица или место" value="${esc(S.filters.q)}" autocomplete="off" aria-keyshortcuts="/"></div></div>
         <button class="btn sm ghost" data-act="filters" aria-haspopup="dialog">${I.filter}Фильтры<span class="count" id="f-count">${filterCount() || ''}</span></button>
         <div class="seg icons" role="group" aria-label="Как показать мам">${iconBtn('mview', 'Показать списком', I.rows, `data-v="list" aria-pressed="${S.momsView === 'list'}"`)}${iconBtn('mview', 'Показать схему района', I.scheme, `data-v="scheme" aria-pressed="${S.momsView === 'scheme'}"`, 'tip-end')}</div>
       </div>
+      <div class="suggest" id="moms-suggest" aria-live="polite"${suggestHtml(S.filters.q) ? '' : ' hidden'}>${suggestHtml(S.filters.q)}</div>
       <div class="fchips" id="moms-chips">${filterChips()}</div>
       <div id="moms-results">${momsResults()}</div>
       <div class="panel"><h3>Позовите соседок</h3><p>${esc(areaIn().charAt(0).toUpperCase() + areaIn().slice(1))} пока ${all} ${plural(all, ['проверенная мама', 'проверенные мамы', 'проверенных мам'])}. Чем больше мам рядом, тем быстрее находится компания для прогулки.</p>
@@ -1107,6 +1163,8 @@
   };
 
   const route = () => {
+    // The district may have changed (sign-up, «Район» in the profile): load its places, then redraw.
+    if (booted) { const was = geoFor, job = loadGeo(); if (geoFor !== was) job.then(ok => { if (ok && !sheetRoot.innerHTML) rerender(); }); }
     let name = location.hash.slice(1);
     if (name === 'new-walk') name = 'new';
     if (!name) name = S.onboarded ? 'home' : 'welcome';
@@ -1212,7 +1270,7 @@
     const here = D.walkingNow.filter(w => !S.blocked.includes(w.mom) && momById(w.mom) && momById(w.mom).zone === id);
     const rows = here.map(w => { const m = momById(w.mom); return `<a class="row link" href="#mom-${m.id}">${ava(m.name, m.hue)}<span class="grow"><h3>${esc(m.name)}</h3><p>${esc(m.kidNote)}, ещё ${w.left} мин</p></span>${chev}</a>`; }).join('');
     openSheet(`<h2 id="sheet-title">${esc(z.name)}</h2>
-      <p>${own ? 'Вы добавили это место. Его видят все мамы района.' : other ? `Место добавила ${esc((momById(z.by) || {}).name || 'мама района')}. Его видят все мамы района.` : 'Место района.'}</p>
+      <p>${own ? 'Вы добавили это место. Его видят все мамы района.' : other ? `Место добавила ${esc((momById(z.by) || {}).name || 'мама района')}. Его видят все мамы района.` : z.g ? 'Название по ближайшей улице: в карте у этого места нет имени.' : G && z.rank != null ? 'Место района из карты OpenStreetMap.' : 'Место района.'}</p>
       <h3 class="lbl">Сейчас гуляют</h3>
       ${rows ? `<div class="group">${rows}</div>` : '<p class="hint">Сейчас здесь никто не гуляет.</p>'}
       <div class="btns"><button class="btn lamp" data-act="zone-walk" data-id="${esc(id)}">${S.walking ? 'Перейти сюда' : 'Гуляю здесь'}</button><button class="btn ghost" data-act="zone-list" data-id="${esc(id)}">Показать списком</button></div>
@@ -1268,8 +1326,9 @@
       <div class="map pick" id="pl-map">${mapSvg({ pick: true, sel: pick.zone, pin: pick.pin, pinId: 'pl-pin' })}</div>
       <p class="hint map-hint">Нажмите на место, чтобы выбрать его, или на пустое место — например, у вашего двора, — чтобы поставить точку.</p>
       <div class="field"><span class="lbl" id="pl-list-lbl">Места района</span>
-      <div class="group" id="pl-list" role="group" aria-labelledby="pl-list-lbl">${listZones().map(z => { const on = pick.zone === z.id;
-        return `<button class="row link vis pl-row ${on ? 'on' : ''}" data-act="pl-pick" data-id="${esc(z.id)}" data-key="${esc(ikey(z.name + ' ' + (z.kind || '')))}" aria-pressed="${on}"><span class="mark" aria-hidden="true"></span><span class="grow"><h3>${esc(z.name)}</h3>${placeKind(z) ? `<p>${esc(placeKind(z))}</p>` : ''}</span></button>`; }).join('')}</div></div>
+      <div class="group" id="pl-list" role="group" aria-labelledby="pl-list-lbl">${listZones().map(z => { const on = pick.zone === z.id, more = !on && !z.by && (z.rank ?? 0) >= PICK_TOP;
+        return `<button class="row link vis pl-row ${on ? 'on' : ''}" data-act="pl-pick" data-id="${esc(z.id)}" data-key="${esc(ikey(z.name + ' ' + (z.kind || '')))}"${more ? ' data-more hidden' : ''} aria-pressed="${on}"><span class="mark" aria-hidden="true"></span><span class="grow"><h3>${esc(z.name)}</h3>${placeKind(z) ? `<p>${esc(placeKind(z))}</p>` : ''}</span></button>`; }).join('')}</div></div>
+      ${listZones().some(z => (z.rank ?? 0) >= PICK_TOP) ? `<p class="hint" id="pl-more">Показаны ${PICK_TOP} крупных мест района. Остальные найдутся через поиск.</p>` : ''}
       <p class="hint" id="pl-none" hidden>Такого места в списке нет. Поставьте точку на схеме — например, у вашего двора.</p>
       <p class="pl-sel" id="pl-sel" aria-live="polite">${pickSel()}</p>
       <div id="pl-name-row">${pickName()}</div>
@@ -1278,12 +1337,14 @@
         <p class="hint" id="pl-detail-hint">Ориентир, например «у главного входа» или «у синей лавочки». До ${DETAIL_LEN} символов, без адресов и телефонов.</p>
         <p class="err" id="pl-err" role="alert" hidden></p></div>
       <div class="btns"><button class="btn" data-act="pl-done">Выбрать место</button><button class="btn ghost" data-act="pl-cancel">Отменить</button></div>`, '#sheet-title');
-    if (pick.q) filterPlaces(pick.q);
+    filterPlaces(pick.q || '');
   };
+  const PICK_TOP = 20; // a real district has dozens of places: the biggest ones are listed, the rest are found by search
   const filterPlaces = q => {
     const nq = ikey(q); let last = null, shown = 0;
+    const more = document.getElementById('pl-more'); if (more) more.hidden = !!nq;
     document.querySelectorAll('#pl-list .pl-row').forEach(r => {
-      const on = !nq || r.dataset.key.includes(nq);
+      const on = nq ? r.dataset.key.includes(nq) : !('more' in r.dataset) || r.getAttribute('aria-pressed') === 'true';
       r.hidden = !on; r.classList.remove('last-shown'); if (on) { last = r; shown++; }
     });
     if (last) last.classList.add('last-shown');
@@ -1573,7 +1634,7 @@
       if (ownPlaces().length >= PLACES_MAX) return err('Вы добавили три своих места — это максимум.');
       if (placeDraft.x == null) return err('Отметьте на схеме, где это место — примерно.');
       const id = 'p-' + Date.now().toString(36);
-      S.places.push({ id, name: name.charAt(0).toUpperCase() + name.slice(1), x: placeDraft.x, y: placeDraft.y, by: 'me' }); save();
+      S.places.push({ id, name: name.charAt(0).toUpperCase() + name.slice(1), x: placeDraft.x, y: placeDraft.y, by: 'me', dist: placeKey() }); save();
       toast('Место добавлено — его увидят мамы района');
       placeBack(id);
     },
@@ -1614,6 +1675,14 @@
       el.classList.toggle('on', f[k].includes(v)); el.setAttribute('aria-pressed', f[k].includes(v));
       document.getElementById('f-show').textContent = showLabel(); refreshMoms();
     },
+    'near-pick': el => {
+      const it = lastSuggest[+el.dataset.i]; if (!it) return;
+      near = { kind: it.kind, id: it.id, name: it.name, pts: it.pts };
+      S.filters.q = ''; const q = document.getElementById('moms-q'); if (q) q.value = '';
+      showSuggest(''); refreshMoms();
+      document.querySelector('#moms-chips [data-act="near-clear"]')?.focus();
+    },
+    'near-clear': () => { near = null; refreshMoms(); document.getElementById('moms-q')?.focus(); },
     'f-zone-clear': () => {
       S.filters.zones = []; save();
       document.getElementById('f-zone').innerHTML = fZone();
@@ -1858,7 +1927,7 @@
   document.addEventListener('input', e => {
     const t = e.target;
     if (t.id === 'city-q') document.getElementById('city-list').innerHTML = cityList(t.value);
-    if (t.id === 'moms-q') { S.filters.q = t.value; save(); refreshMoms(); }
+    if (t.id === 'moms-q') { S.filters.q = t.value; showSuggest(t.value); refreshMoms(); }
     if (t.dataset.req && t.getAttribute('aria-invalid') === 'true') showErr(t, false);
     if (t.classList.contains('kid-m') || t.classList.contains('kid-y')) {
       draftKids[+t.dataset.i][t.classList.contains('kid-m') ? 'm' : 'y'] = t.value;
@@ -1932,10 +2001,63 @@
   };
   loadPlaces();
 
+  // ---------- Real places of the district: data/places/<district>.json, else the whole city's file, else the example ----------
+  // Real places go where the made-up ones were; demo moms and walks move into them; saved references follow or are let go.
+  const applyGeo = file => {
+    G = file; near = null;
+    let slot = {};
+    if (G) {
+      const real = G.places.map(p => ({ id: p.id, name: p.n, kind: p.t, x: p.x, y: p.y, rank: p.rank, g: p.g }));
+      const sl = GEO.slots(G.places);
+      // The yard and Катя's spot go where their names clear the places likely to be named on the scheme.
+      const named = [...new Set([sl.park, sl.river, sl.school, sl.raduga, ...G.places.slice(0, 10)])].map(p => ({ name: p.n, x: p.x, y: p.y }));
+      const yard = { id: 'yard', name: 'Двор', kind: 'point', ...GEO.freeSpot(G.streets, named, 'Двор', [110, 130]) };
+      const dk = { id: 'dk', name: 'Горка во дворах', by: 'katya', ...GEO.freeSpot(G.streets, named.concat(yard), 'Горка во дворах', [sl.park.x + 40, sl.park.y - 30]) };
+      D.zones = real.concat(dk, yard);
+      slot = { park: sl.park.id, river: sl.river.id, school: sl.school.id, raduga: sl.raduga.id };
+      D.walks.forEach(w => { w.pin = w.pin0 && sl.mall ? { x: sl.mall.x, y: sl.mall.y } : w.pin0; });
+    } else {
+      D.zones = JSON.parse(JSON.stringify(ZONES0));
+      D.walks.forEach(w => { w.pin = w.pin0; });
+    }
+    const to = id => slot[id] || id;
+    D.moms.forEach(m => { m.zone = to(m.slot); });
+    D.walks.forEach(w => { w.zone = w.slot ? to(w.slot) : null; });
+    S.places.forEach(p => { if (!p.dist) p.dist = placeKey(); });
+    const known = id => D.zones.some(z => z.id === id) || S.places.some(p => p.id === id);
+    const fix = id => { const v = id == null ? null : to(id); return v && known(v) ? v : null; };
+    if (S.walking) S.walking.zone = fix(S.walking.zone);
+    if (S.walkDraft) S.walkDraft.zone = fix(S.walkDraft.zone);
+    S.myWalks.forEach(w => { w.zone = fix(w.zone); });
+    S.lastZone = fix(S.lastZone) || undefined;
+    S.filters.zones = S.filters.zones.map(fix).filter(Boolean);
+    S.recentPlaces = S.recentPlaces.map(r => ({ ...r, zone: fix(r.zone) })).filter(r => r.zone || r.pin);
+  };
+  let geoFor = null, geoJob = Promise.resolve(false);
+  // Same district → the same job (it may still be running). A new district → a new job; it resolves true once applied.
+  const loadGeo = () => {
+    const files = GEO.filesFor(S.district, S.city && S.city.id), want = files.join('|');
+    if (want === geoFor) return geoJob;
+    geoFor = want;
+    geoJob = (async () => {
+      let file = null;
+      for (const f of files) {
+        try { const res = await fetch(f, { headers: { accept: 'application/json' } }); if (res.ok) { file = GEO.check(await res.json()); if (file) break; } }
+        catch (e) { /* missing or offline: try the next, then the example */ }
+      }
+      if (geoFor !== want) return false;
+      applyGeo(file); return true; // not saved here: the moves are repeated on every start, and a deleted account must stay deleted
+    })();
+    return geoJob;
+  };
+
   // walk expiry
   const tick = () => {
     if (S.walking && Date.now() > S.walking.until) { S.walking = null; if (S.answered) S.meetAsk = 'anya'; save(); if (['home', 'moms'].includes(current) && !sheetRoot.innerHTML) render(); }
   };
   tick(); setInterval(tick, 30000);
-  route();
+  // The first screen waits for the district's places (a small file from the same site), at most 2.5 s.
+  const firstGeo = loadGeo();
+  Promise.race([firstGeo, new Promise(r => setTimeout(r, 2500))]).then(() => { booted = true; route(); });
+  firstGeo.then(ok => { if (ok && booted && !sheetRoot.innerHTML) rerender(); });
 }

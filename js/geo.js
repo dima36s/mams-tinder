@@ -1,0 +1,96 @@
+// MommyFlow — места района из OpenStreetMap: файлы data/places/<район>.json, их готовит server/scripts/osm-places.ts.
+// Здесь только вычисления: проверка файла, поиск улиц и мест, расстояния, подложка схемы. Экраны рисует app.js.
+// Файл проверяется перед использованием: названия — только текст, фигуры схемы — только буквы M, L, Z и числа.
+globalThis.MR_GEO = (() => {
+  const LAYERS = ['edge', 'green', 'water', 'river', 'roads', 'major'];
+  const SAFE_PATH = /^[MLZ0-9 -]*$/;
+  const txt = (v, max = 100) => typeof v === 'string' && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f\u2028\u2029<>]/.test(v);
+  const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+  const pt = q => Array.isArray(q) && num(q[0], -500, 900) && num(q[1], -500, 800);
+
+  // Files to try, in order: the district's own, then the whole city's.
+  const filesFor = (districtId, cityId) => [districtId, cityId]
+    .filter(id => typeof id === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)?$/.test(id))
+    .map(id => `data/places/${id.replace('/', '__')}.json`);
+
+  // Keep only what is expected; a bad entry is dropped, the rest of the file is kept.
+  const check = raw => {
+    if (!raw || raw.v !== 1 || !num(raw.k, 0.05, 5000)) return null;
+    const places = (Array.isArray(raw.places) ? raw.places : [])
+      .filter(p => p && txt(p.id, 40) && /^[a-z0-9]+$/.test(p.id) && txt(p.n) && txt(p.t, 20) && num(p.x, 0, 360) && num(p.y, 0, 290))
+      .slice(0, 300).map((p, i) => ({ id: p.id, n: p.n, t: p.t, x: p.x, y: p.y, g: p.g === 1, rank: i }));
+    if (!places.length) return null;
+    const streets = (Array.isArray(raw.streets) ? raw.streets : [])
+      .filter(s => s && txt(s.n) && Array.isArray(s.p) && s.p.length > 0 && s.p.length <= 20 && s.p.every(pt))
+      .slice(0, 30000).map(s => ({ n: s.n, p: s.p.map(q => [q[0], q[1]]) }));
+    const shape = {};
+    for (const l of LAYERS) { const v = raw.shape && raw.shape[l]; shape[l] = typeof v === 'string' && v.length < 3e6 && SAFE_PATH.test(v) ? v : ''; }
+    return { k: raw.k, places, streets, shape };
+  };
+
+  // The map under the places: green, water, roads and the district's outline. Paths are already checked to be M/L/Z and numbers.
+  const layers = shape => [
+    shape.green && `<path data-l="green" d="${shape.green}" fill="var(--park)"/>`,
+    shape.water && `<path data-l="water" d="${shape.water}" fill="var(--water)"/>`,
+    shape.river && `<path data-l="river" d="${shape.river}" fill="none" stroke="var(--water)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`,
+    shape.roads && `<path data-l="roads" d="${shape.roads}" fill="none" stroke="var(--road)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`,
+    shape.major && `<path data-l="major" d="${shape.major}" fill="none" stroke="var(--road)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`,
+    shape.edge && `<path data-l="edge" d="${shape.edge}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="6 5" opacity=".7"/>`
+  ].filter(Boolean).join('');
+
+  // Demo moms walk in real places of the chosen district: the biggest park, an embankment, a stadium, a playground.
+  const slots = places => {
+    const used = new Set();
+    const take = kinds => {
+      for (const t of kinds) { const p = places.find(z => z.t === t && !used.has(z.id)); if (p) { used.add(p.id); return p; } }
+      const p = places.find(z => !used.has(z.id)) || places[0]; used.add(p.id); return p;
+    };
+    return {
+      park: take(['Парк', 'Сквер', 'Сад', 'Бульвар']), river: take(['Набережная', 'Бульвар', 'Сквер', 'Сад', 'Парк']),
+      school: take(['Стадион', 'Сквер', 'Парк']), raduga: take(['Площадка', 'Сквер', 'Сад', 'Парк']), mall: places.find(z => z.t === 'ТЦ') || null
+    };
+  };
+  // Where a place's name goes on the 360×290 scheme (under the mark, above it near the bottom edge) and the box it takes.
+  const labelAt = (name, x, y) => {
+    const half = Math.min(String(name).length * 3.6 + 6, 150), lx = Math.min(Math.max(x, half), 360 - half), ly = y > 250 ? y - 20 : y + 30;
+    return { lx, ly, box: [lx - half, ly - 12, lx + half, ly + 4] };
+  };
+  const overlap = (a, b) => !(a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3]);
+  // A spot on a street for the yard or a mom-named place: away from the taken places and clear of their names, nearest to `want`.
+  const freeSpot = (streets, taken, name, want, gap = 34) => {
+    const all = streets.flatMap(s => s.p).filter(([x, y]) => x > 30 && x < 330 && y > 30 && y < 260);
+    const free = all.filter(([x, y]) => { const box = labelAt(name, x, y).box;
+      return taken.every(t => Math.hypot(t.x - x, t.y - y) >= gap && !overlap(box, labelAt(t.name, t.x, t.y).box)); });
+    const d = ([x, y]) => Math.hypot(x - want[0], y - want[1]);
+    const best = (free.length ? free : all).sort((a, b) => d(a) - d(b))[0];
+    return best ? { x: best[0], y: best[1] } : { x: want[0], y: want[1] };
+  };
+
+  // ---------- Search ----------
+  const key = s => String(s).toLowerCase().replace(/ё/g, 'е').replace(/[«»"'.,()№;:]/g, ' ').replace(/\s+/g, ' ').trim();
+  const HOUSE = /^(\d+[а-я]?(\/\d+)?|д|дом|кв|квартира|корп|корпус|к|стр|строение|подъезд|этаж)$/;
+  // What was typed → words to look for. A house number at the end is dropped: the search goes by street.
+  const parse = q => {
+    const words = key(q).split(' ').filter(Boolean);
+    let house = false;
+    while (words.length > 1 && HOUSE.test(words[words.length - 1])) { words.pop(); house = true; }
+    return { words, house };
+  };
+  const fits = (words, name) => { const ws = key(name).split(' '); return words.every(w => ws.some(x => x.startsWith(w))); };
+  // Names that start with the query first («ул. Шам…» → the street, not the square on it), then shorter ones; a place wins a tie.
+  const suggest = (places, streets, q, max = 6) => {
+    const { words, house } = parse(q);
+    if (words.join('').length < 3) return { items: [], house };
+    const rank = (n, place) => (key(n).startsWith(words[0]) ? 0 : 1000) + n.length * 2 - (place ? 1 : 0);
+    const ps = places.filter(z => fits(words, z.name)).map(z => ({ kind: 'place', id: z.id, name: z.name, pts: [[z.x, z.y]], r: rank(z.name, true) }));
+    const ss = streets.filter(s => fits(words, s.n)).map(s => ({ kind: 'street', id: s.n, name: s.n, pts: s.p, r: rank(s.n, false) }));
+    return { items: ps.concat(ss).sort((a, b) => a.r - b.r).slice(0, max).map(({ r, ...it }) => it), house };
+  };
+
+  // Metres from a point to the nearest of `pts` (scheme units × metres per unit), and how to say it.
+  const distM = (k, pts, x, y) => Math.min(...pts.map(([px, py]) => Math.hypot(px - x, py - y))) * k;
+  const say = m => m < 950 ? `≈ ${Math.max(100, Math.round(m / 100) * 100)} м`
+    : m < 9500 ? `≈ ${String(Math.round(m / 100) / 10).replace('.', ',')} км` : `≈ ${Math.round(m / 1000)} км`;
+
+  return { filesFor, check, layers, slots, labelAt, overlap, freeSpot, parse, suggest, distM, say };
+})();
