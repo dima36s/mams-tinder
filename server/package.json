@@ -6,6 +6,7 @@
   "scripts": {
     "start": "bun src/main.ts",
     "test": "bun test",
-    "osm": "bun scripts/osm-districts.ts"
+    "osm": "bun scripts/osm-districts.ts",
+    "places": "bun scripts/osm-places.ts"
   }
 }

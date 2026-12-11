@@ -1,0 +1,526 @@
+{
+ "version": 0.6,
+ "elements": [
+  {
+   "type": "relation",
+   "id": 100,
+   "bounds": {
+    "minlat": 56.78,
+    "minlon": 60.5,
+    "maxlat": 56.8,
+    "maxlon": 60.54
+   },
+   "tags": {
+    "boundary": "administrative",
+    "admin_level": "8",
+    "name": "Тестовый район"
+   },
+   "members": [
+    {
+     "type": "way",
+     "ref": 1000,
+     "role": "outer",
+     "geometry": [
+      {
+       "lat": 56.78,
+       "lon": 60.5
+      },
+      {
+       "lat": 56.78,
+       "lon": 60.54
+      },
+      {
+       "lat": 56.8,
+       "lon": 60.54
+      },
+      {
+       "lat": 56.8,
+       "lon": 60.5
+      },
+      {
+       "lat": 56.78,
+       "lon": 60.5
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 1,
+   "center": {
+    "lat": 56.79,
+    "lon": 60.52
+   },
+   "bounds": {
+    "minlat": 56.787,
+    "minlon": 60.515,
+    "maxlat": 56.793,
+    "maxlon": 60.525
+   },
+   "tags": {
+    "leisure": "park",
+    "name": "Парк Зелёная роща"
+   }
+  },
+  {
+   "type": "way",
+   "id": 7,
+   "center": {
+    "lat": 56.7905,
+    "lon": 60.5205
+   },
+   "bounds": {
+    "minlat": 56.7903,
+    "minlon": 60.5203,
+    "maxlat": 56.7907,
+    "maxlon": 60.5207
+   },
+   "tags": {
+    "leisure": "park",
+    "name": "парк Зелёная Роща"
+   }
+  },
+  {
+   "type": "way",
+   "id": 15,
+   "center": {
+    "lat": 56.7935,
+    "lon": 60.508
+   },
+   "bounds": {
+    "minlat": 56.792,
+    "minlon": 60.505,
+    "maxlat": 56.795,
+    "maxlon": 60.511
+   },
+   "tags": {
+    "leisure": "park",
+    "name": "Берёзки"
+   }
+  },
+  {
+   "type": "way",
+   "id": 2,
+   "center": {
+    "lat": 56.7825,
+    "lon": 60.506
+   },
+   "bounds": {
+    "minlat": 56.782,
+    "minlon": 60.505,
+    "maxlat": 56.783,
+    "maxlon": 60.507
+   },
+   "tags": {
+    "leisure": "park"
+   }
+  },
+  {
+   "type": "way",
+   "id": 18,
+   "center": {
+    "lat": 56.79005,
+    "lon": 60.5001
+   },
+   "bounds": {
+    "minlat": 56.79,
+    "minlon": 60.5,
+    "maxlat": 56.7901,
+    "maxlon": 60.5002
+   },
+   "tags": {
+    "leisure": "park"
+   }
+  },
+  {
+   "type": "way",
+   "id": 19,
+   "center": {
+    "lat": 56.7815,
+    "lon": 60.5385
+   },
+   "bounds": {
+    "minlat": 56.781,
+    "minlon": 60.5375,
+    "maxlat": 56.782,
+    "maxlon": 60.5395
+   },
+   "tags": {
+    "leisure": "park"
+   }
+  },
+  {
+   "type": "way",
+   "id": 3,
+   "center": {
+    "lat": 56.7955,
+    "lon": 60.532
+   },
+   "bounds": {
+    "minlat": 56.795,
+    "minlon": 60.531,
+    "maxlat": 56.796,
+    "maxlon": 60.533
+   },
+   "tags": {
+    "leisure": "stadium"
+   }
+  },
+  {
+   "type": "way",
+   "id": 26,
+   "center": {
+    "lat": 56.787,
+    "lon": 60.505
+   },
+   "bounds": {
+    "minlat": 56.7865,
+    "minlon": 60.504,
+    "maxlat": 56.7875,
+    "maxlon": 60.506
+   },
+   "tags": {
+    "leisure": "stadium",
+    "name": "Стадион Юность"
+   }
+  },
+  {
+   "type": "node",
+   "id": 4,
+   "lat": 56.786,
+   "lon": 60.525,
+   "tags": {
+    "leisure": "playground",
+    "name": "Радуга"
+   }
+  },
+  {
+   "type": "node",
+   "id": 8,
+   "lat": 56.7861,
+   "lon": 60.5251,
+   "tags": {
+    "leisure": "playground",
+    "name": "Сосн\u0000овка"
+   }
+  },
+  {
+   "type": "node",
+   "id": 5,
+   "lat": 56.788,
+   "lon": 60.535,
+   "tags": {
+    "amenity": "community_centre",
+    "name": "Дом культуры Урал"
+   }
+  },
+  {
+   "type": "node",
+   "id": 16,
+   "lat": 56.789,
+   "lon": 60.536,
+   "tags": {
+    "amenity": "community_centre",
+    "name": "Центр соседей"
+   }
+  },
+  {
+   "type": "way",
+   "id": 6,
+   "center": {
+    "lat": 56.784,
+    "lon": 60.536
+   },
+   "bounds": {
+    "minlat": 56.7835,
+    "minlon": 60.535,
+    "maxlat": 56.7845,
+    "maxlon": 60.537
+   },
+   "tags": {
+    "shop": "mall",
+    "name": "Гринвич"
+   }
+  },
+  {
+   "type": "way",
+   "id": 9,
+   "center": {
+    "lat": 56.796,
+    "lon": 60.51
+   },
+   "bounds": {
+    "minlat": 56.7955,
+    "minlon": 60.509,
+    "maxlat": 56.7965,
+    "maxlon": 60.511
+   },
+   "tags": {
+    "leisure": "garden"
+   }
+  },
+  {
+   "type": "way",
+   "id": 17,
+   "center": {
+    "lat": 56.7965,
+    "lon": 60.52
+   },
+   "bounds": {
+    "minlat": 56.796,
+    "minlon": 60.519,
+    "maxlat": 56.797,
+    "maxlon": 60.521
+   },
+   "tags": {
+    "leisure": "garden",
+    "name": "Сад Победы"
+   }
+  },
+  {
+   "type": "node",
+   "id": 25,
+   "lat": 56.7845,
+   "lon": 60.515,
+   "tags": {
+    "place": "square",
+    "name": "Площадь Труда"
+   }
+  },
+  {
+   "type": "way",
+   "id": 10,
+   "tags": {
+    "highway": "residential",
+    "name": "улица Павла Шаманова"
+   },
+   "geometry": [
+    {
+     "lat": 56.7832,
+     "lon": 60.501
+    },
+    {
+     "lat": 56.7832,
+     "lon": 60.506
+    },
+    {
+     "lat": 56.7832,
+     "lon": 60.512
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 11,
+   "tags": {
+    "highway": "residential",
+    "name": "улица Павла Шаманова"
+   },
+   "geometry": [
+    {
+     "lat": 56.7832,
+     "lon": 60.512
+    },
+    {
+     "lat": 56.7832,
+     "lon": 60.522
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 12,
+   "tags": {
+    "highway": "secondary",
+    "name": "Академическая улица"
+   },
+   "geometry": [
+    {
+     "lat": 56.781,
+     "lon": 60.53
+    },
+    {
+     "lat": 56.79,
+     "lon": 60.53
+    },
+    {
+     "lat": 56.799,
+     "lon": 60.53
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 13,
+   "tags": {
+    "highway": "residential",
+    "name": "набережная реки Исети"
+   },
+   "geometry": [
+    {
+     "lat": 56.798,
+     "lon": 60.502
+    },
+    {
+     "lat": 56.798,
+     "lon": 60.515
+    },
+    {
+     "lat": 56.7985,
+     "lon": 60.525
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 23,
+   "tags": {
+    "highway": "primary",
+    "name": "проспект Ленина"
+   },
+   "geometry": [
+    {
+     "lat": 56.785,
+     "lon": 60.5
+    },
+    {
+     "lat": 56.785,
+     "lon": 60.52
+    },
+    {
+     "lat": 56.785,
+     "lon": 60.54
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 24,
+   "tags": {
+    "highway": "tertiary",
+    "name": "Тихий переулок"
+   },
+   "geometry": [
+    {
+     "lat": 56.792,
+     "lon": 60.535
+    },
+    {
+     "lat": 56.796,
+     "lon": 60.538
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 1,
+   "tags": {
+    "leisure": "park",
+    "name": "Парк Зелёная роща"
+   },
+   "geometry": [
+    {
+     "lat": 56.787,
+     "lon": 60.515
+    },
+    {
+     "lat": 56.787,
+     "lon": 60.525
+    },
+    {
+     "lat": 56.793,
+     "lon": 60.525
+    },
+    {
+     "lat": 56.793,
+     "lon": 60.515
+    },
+    {
+     "lat": 56.787,
+     "lon": 60.515
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 20,
+   "tags": {
+    "natural": "water"
+   },
+   "geometry": [
+    {
+     "lat": 56.79,
+     "lon": 60.506
+    },
+    {
+     "lat": 56.79,
+     "lon": 60.51
+    },
+    {
+     "lat": 56.792,
+     "lon": 60.51
+    },
+    {
+     "lat": 56.792,
+     "lon": 60.506
+    },
+    {
+     "lat": 56.79,
+     "lon": 60.506
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 21,
+   "tags": {
+    "waterway": "river",
+    "name": "Исеть"
+   },
+   "geometry": [
+    {
+     "lat": 56.7995,
+     "lon": 60.5
+    },
+    {
+     "lat": 56.7993,
+     "lon": 60.52
+    },
+    {
+     "lat": 56.7996,
+     "lon": 60.54
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 22,
+   "tags": {
+    "landuse": "forest"
+   },
+   "geometry": [
+    {
+     "lat": 56.781,
+     "lon": 60.532
+    },
+    {
+     "lat": 56.781,
+     "lon": 60.539
+    },
+    {
+     "lat": 56.786,
+     "lon": 60.539
+    },
+    {
+     "lat": 56.786,
+     "lon": 60.532
+    },
+    {
+     "lat": 56.781,
+     "lon": 60.532
+    }
+   ]
+  }
+ ]
+}
