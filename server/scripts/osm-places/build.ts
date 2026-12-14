@@ -12,11 +12,13 @@ const LAYERS = ['edge', 'green', 'water', 'river', 'major', 'roads'] as const;
 type Layer = typeof LAYERS[number];
 type RawPlace = { id: string; n: string; t: string; lat: number; lon: number; a: number; g?: 1 };
 type RawStreet = { n: string; lines: LL[][] };
-export type Features = { places: RawPlace[]; streets: RawStreet[]; shapes: Record<Layer, { pts: LL[]; closed: boolean }[]>; box: Bounds | null };
+type RawHouse = { s: string; n: string; lat: number; lon: number };
+export type Features = { places: RawPlace[]; streets: RawStreet[]; houses: RawHouse[]; shapes: Record<Layer, { pts: LL[]; closed: boolean }[]>; box: Bounds | null };
 export type PlaceOut = { id: string; n: string; t: string; x: number; y: number; a: number; g?: 1 };
 export type FileOut = {
   v: 1; id: string; name: string; city: string; date: string; source: string;
-  box: [number, number]; k: number; places: PlaceOut[]; streets: { n: string; p: [number, number][] }[]; shape: Record<Layer, string>;
+  box: [number, number]; k: number; places: PlaceOut[]; streets: { n: string; p: [number, number][] }[];
+  houses: Record<string, [string, number, number][]>; shape: Record<Layer, string>;
 };
 
 const M_PER_DEG = 111_195;
@@ -24,6 +26,10 @@ const W = 360, H = 290, PAD = 10;
 const MAX_NAME = 80;
 const NEAR_STREET_M = 250; // a place without a name is named by a street at most this far away
 const MAX_STREET_POINTS = 10;
+const MAX_HOUSES = 30_000; // per file; a district has a few thousand
+// A house number as people write it: «20», «2а», «22к1», «20/1», «5 корпус 2». It must start with a digit.
+const HOUSE_NO = /^[0-9][0-9А-Яа-яЁёA-Za-z\/ .-]{0,15}$/;
+const houseCmp = (a: string, b: string) => parseInt(a, 10) - parseInt(b, 10) || a.localeCompare(b, 'ru');
 const STREETS = /^(trunk|primary|secondary|tertiary|residential|living_street|unclassified|pedestrian)$/;
 const MAJOR = /^(trunk|primary|secondary)$/;
 const KIND_WEIGHT: Record<string, number> = { Парк: 6, Набережная: 5, Сквер: 4, Бульвар: 4, Сад: 3, Площадь: 3, Стадион: 3, Площадка: 2, ДК: 1, ТЦ: 1 };
@@ -97,6 +103,7 @@ export function collect(elements: Element[]): Features {
   const streets = new Map<string, LL[][]>();
   const seen = new Set<string>();
   const raw: (RawPlace & { needsName?: boolean })[] = [];
+  const houses: RawHouse[] = [];
   let box: Bounds | null = null;
 
   for (const el of elements ?? []) {
@@ -123,6 +130,12 @@ export function collect(elements: Element[]): Features {
     if (el.type === 'relation' && el.members) {
       const layer = /^(park|garden)$/.test(tags.leisure ?? '') ? 'green' : tags.natural === 'water' ? 'water' : null;
       if (layer) for (const m of el.members) if (m.role === 'outer' && (m.geometry?.length ?? 0) > 3) shapes[layer].push({ pts: m.geometry!, closed: true });
+    }
+    // A house with an address: for choosing «улица + дом» as a meeting place. A house is not a place of the district.
+    if (tags['addr:street'] && tags['addr:housenumber']) {
+      const street = cleanName(tags['addr:street']), no = cleanName(tags['addr:housenumber']);
+      const at = el.center ?? (typeof el.lat === 'number' && typeof el.lon === 'number' ? { lat: el.lat, lon: el.lon } : null);
+      if (street && HOUSE_NO.test(no) && at) houses.push({ s: street, n: no, lat: at.lat, lon: at.lon });
     }
     // Places: the first copy of an element wins (an element comes twice: once with its centre, once with its outline).
     const id = `${el.type?.[0] ?? 'x'}${el.id}`;
@@ -153,7 +166,7 @@ export function collect(elements: Element[]): Features {
   // Once per name (ё = е): the biggest wins.
   const best = new Map<string, RawPlace>();
   for (const p of raw) if (p.n) { const k = key(p.n); const was = best.get(k); if (!was || p.a > was.a) best.set(k, p); }
-  return { places: [...best.values()], streets: streetList, shapes, box };
+  return { places: [...best.values()], streets: streetList, houses, shapes, box };
 }
 const boundsCentre = (b: Bounds): LL => ({ lat: (b.minlat + b.maxlat) / 2, lon: (b.minlon + b.maxlon) / 2 });
 const hash = (s: string) => { let h = 0; for (const ch of s) h = (h * 31 + ch.codePointAt(0)!) >>> 0; return h.toString(36); };
@@ -193,8 +206,10 @@ export function mergeFeatures(list: Features[]): Features {
   const places = new Map<string, RawPlace>();
   const streets = new Map<string, LL[][]>();
   const shapes = Object.fromEntries(LAYERS.map(l => [l, []])) as unknown as Features['shapes'];
+  const houses: RawHouse[] = [];
   let box: Bounds | null = null;
   for (const f of list) {
+    houses.push(...f.houses);
     for (const p of f.places) if (!places.has(p.id)) places.set(p.id, p);
     for (const s of f.streets) streets.set(s.n, (streets.get(s.n) ?? []).concat(s.lines));
     for (const l of LAYERS) shapes[l].push(...f.shapes[l]);
@@ -206,7 +221,7 @@ export function mergeFeatures(list: Features[]): Features {
   // Two copies of the same name from neighbouring districts: keep the bigger one.
   const best = new Map<string, RawPlace>();
   for (const p of places.values()) { const k = key(p.n); const was = best.get(k); if (!was || p.a > was.a) best.set(k, p); }
-  return { places: [...best.values()], streets: [...streets].map(([n, lines]) => ({ n, lines })), shapes, box };
+  return { places: [...best.values()], streets: [...streets].map(([n, lines]) => ({ n, lines })), houses, shapes, box };
 }
 
 // ---------- Project: degrees → the 360×290 scheme, north up; k = metres per scheme unit ----------
@@ -240,6 +255,19 @@ export function toFile(f: Features, meta: { id: string; name: string; city: stri
     return { n: st.n, p };
   }).filter(st => st.p.some(inBox)).sort((a, c) => a.n.localeCompare(c.n, 'ru'));
 
+  // Houses by street: once per number, in natural order (2, 2а, 10, 20, 22к1).
+  const houses: Record<string, [string, number, number][]> = {};
+  let kept = 0;
+  for (const h of f.houses) {
+    if (kept >= MAX_HOUSES) break;
+    const [x, y] = px(h);
+    if (!inBox([x, y])) continue;
+    const list = houses[h.s] ?? (houses[h.s] = []);
+    if (list.some(e => e[0] === h.n)) continue;
+    list.push([h.n, r1(x), r1(y)]); kept++;
+  }
+  for (const list of Object.values(houses)) list.sort((a, c) => houseCmp(a[0], c[0]));
+
   const path = (pts: [number, number][], closed: boolean) => {
     const q = simplify(pts, 1).map(([x, y]) => [Math.round(x), Math.round(y)]);
     const xs = q.map(p => p[0]), ys = q.map(p => p[1]);
@@ -250,7 +278,7 @@ export function toFile(f: Features, meta: { id: string; name: string; city: stri
 
   return {
     v: 1, id: meta.id, name: meta.name, city: meta.city, date: meta.date, source: '© участники OpenStreetMap, ODbL',
-    box: [W, H], k: Math.round(1 / s * 100) / 100, places, streets, shape
+    box: [W, H], k: Math.round(1 / s * 100) / 100, places, streets, houses, shape
   };
 }
 

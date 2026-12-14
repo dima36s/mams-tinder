@@ -72,7 +72,11 @@ window.MR_DATA = (() => {
       age: '1–2 года', going: ['olya', 'katya'] },
     // Точка на карте: ТЦ — не место района, поэтому точка. Её видят только записавшиеся.
     { id: 'w4', day: 3, time: '15:00', title: 'Если холодно: тёплая игровая в ТЦ', zone: null, pin: { x: 63, y: 192 },
-      detail: 'вход у кофейни', host: 'sveta', age: '1–2 года', going: ['sveta'], indoor: true }
+      detail: 'вход у кофейни', host: 'sveta', age: '1–2 года', going: ['sveta'], indoor: true },
+    // Адрес: улица видна всем мамам района, номер дома — только записавшимся. Дом берётся из адресов района (addr: true);
+    // без файла района — двор.
+    { id: 'w5', day: 1, time: '17:30', title: 'Прогулка у дома', zone: 'yard', addr: true, host: 'marina',
+      age: '6–12 мес', going: ['marina', 'olya'] }
   ];
 
   // Начальные чаты. who: 'me' или id мамы.

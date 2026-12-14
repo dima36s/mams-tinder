@@ -9,7 +9,7 @@
   // Demo moms and walks keep their slot (park, river…) so they can be moved into real places of any district.
   const ZONES0 = JSON.parse(JSON.stringify(D.zones));
   D.moms.forEach(m => { m.slot = m.zone; });
-  D.walks.forEach(w => { w.slot = w.zone; w.pin0 = w.pin; });
+  D.walks.forEach(w => { w.slot = w.zone; w.pin0 = w.pin; w.addr0 = w.addr === true; w.addr = null; });
   let G = null;    // the district's file, checked by GEO.check
   let near = null; // «Рядом с …» in the search: a street or a place. Never saved.
   let booted = false; // the first screen is shown once the district's places are in (or 2.5 s passed)
@@ -36,12 +36,15 @@
   const hhmm = d => d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
   const momById = id => D.moms.find(m => m.id === id);
   // Places of the district: the set zones plus places moms added (yours are in S.places). Reported ones are hidden for you.
+  const subActive = () => !!(S.sub && S.sub.active);
   const placeKey = () => S.district || (S.city && S.city.id) || '';
   const allZones = () => D.zones.concat(S.places.filter(p => !p.dist || p.dist === placeKey())).filter(z => !S.hiddenPlaces.includes(z.id));
   const zoneById = id => allZones().find(z => z.id === id) || D.zones.concat(S.places).find(z => z.id === id) || D.zones[0];
   // «Место встречи»: место района (zone) или точка на схеме (pin), плюс короткое уточнение. o — прогулка, черновик или выбор.
-  const placeName = o => o.zone ? zoneById(o.zone).name : o.pin ? 'Точка на карте' : '';
-  const placeLabel = o => placeName(o) + (o.detail ? ' · ' + o.detail : '');
+  // A meeting place is a place of the district (zone), an address (addr: street + house) or a point (pin).
+  // full = false: the street without the house number — what moms see before they sign up for a walk.
+  const placeName = (o, full = true) => o.zone ? zoneById(o.zone).name : o.addr ? (full ? `${o.addr.s}, ${o.addr.n}` : o.addr.s) : o.pin ? 'Точка на карте' : '';
+  const placeLabel = (o, full = true) => placeName(o, full) + (o.detail ? ' · ' + o.detail : '');
   // Places you can pick in a list: points (a yard) are not places of the map, so they are not listed.
   const listZones = () => allZones().filter(z => z.kind !== 'point').sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   // The second line of a place in the list: its type when the name doesn't already say it, who named it, who walks there now.
@@ -104,7 +107,8 @@
     visibility: 'plan', verifyBy: '', contacts: ['anya'], requestsIn: clone(D.requestsIn), requestsOut: {},
     filters: { wide: false, ages: [], interests: [], zones: [], times: [], q: '' }, momsView: 'list', tips: {}, introSeen: false,
     settings: { invites: true, walkers: false }, meetAsk: null, walkTab: 'soon', todoTab: 'all', lastZone: 'park',
-    places: [], hiddenPlaces: [], joinIntent: [], recentPlaces: []
+    places: [], hiddenPlaces: [], joinIntent: [], recentPlaces: [],
+    sub: { active: false } // demo subscription: a map point for a new walk
   });
   // Ребёнок хранится как месяц и год рождения; диапазон для подбора считается на сегодня.
   const today = () => { const d = now(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -363,8 +367,9 @@
     }).join('');
     // «Рядом с …» from the search: the street's points, or a ring round the place.
     const nearMark = !pick && near ? `<g id="near-mark">${near.kind === 'street'
-      ? near.pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5" fill="var(--paper)" stroke="var(--pine)" stroke-width="2.5"/>`).join('')
+      ? near.pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5" fill="var(--card)" stroke="var(--pine)" stroke-width="2.5"/>`).join('')
       : `<circle cx="${near.pts[0][0]}" cy="${near.pts[0][1]}" r="24" fill="none" stroke="var(--pine)" stroke-width="2.5"/>`}</g>` : '';
+    const addrMark = o.addr ? `<g id="${o.addrId}"><circle cx="${o.addr.x}" cy="${o.addr.y}" r="14" fill="var(--lamp)" opacity=".55" stroke="var(--pine)" stroke-width="2"/><circle cx="${o.addr.x}" cy="${o.addr.y}" r="4.5" fill="var(--pine)"/></g>` : '';
     const pin = o.pin ? `<circle id="${o.pinId}" cx="${o.pin.x}" cy="${o.pin.y}" r="22" fill="var(--lamp)" opacity=".6" stroke="var(--pine)" stroke-width="2" stroke-dasharray="4 4"/><circle cx="${o.pin.x}" cy="${o.pin.y}" r="4" fill="var(--pine)"/>` : '';
     // Your own walk at a point: others see an area around it, without the point itself.
     const wp = !pick && S.walking && S.walking.pin;
@@ -376,7 +381,7 @@
       <defs><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter></defs>
       <rect width="360" height="290" fill="var(--ground)"/>
       ${G ? GEO.layers(G.shape) : exampleMap()}
-      ${zones}${nearMark}${me}${pin}
+      ${zones}${nearMark}${me}${addrMark}${pin}
     </svg>`;
   };
 
@@ -400,7 +405,10 @@
     const action = mine ? '<span class="small muted">Вы организатор</span>'
       : going ? `<button class="btn sm ghost" data-act="go-walk" data-id="${w.id}">Отменить запись</button>`
         : `<button class="btn sm" data-act="go-walk" data-id="${w.id}">Записаться</button>`;
-    const point = !w.pin || w.zone ? ''
+    const point = w.addr ? (preview ? '<p class="small muted">Номер дома увидят только записавшиеся.</p>'
+        : going ? `<button class="back pin-link" data-act="walk-pin" data-id="${w.id}" aria-haspopup="dialog">${I.near}Показать на карте</button>`
+          : '<p class="small muted">Номер дома откроется после записи.</p>')
+      : !w.pin || w.zone ? ''
       : preview ? '<p class="small muted">Точку увидят только записавшиеся.</p>'
         : going ? `<button class="back pin-link" data-act="walk-pin" data-id="${w.id}" aria-haspopup="dialog">${I.near}Показать точку</button>`
           : '<p class="small muted">Точное место откроется после записи.</p>';
@@ -408,7 +416,7 @@
       <time>${esc(w.time)}</time>
       <div>
         <h3>${esc(w.title)}</h3>
-        <p>${esc(placeLabel(w) || 'Место не выбрано')}, дети ${esc(w.age)}${w.indoor ? ', в помещении' : ''}</p>
+        <p>${esc(placeLabel(w, going) || 'Место не выбрано')}, дети ${esc(w.age)}${w.indoor ? ', в помещении' : ''}</p>
         ${point}
         <div class="meta">
           <span class="who"><span class="stack-ava">${people.slice(0, 4).map(m => ava(m.name, m.hue, 'xs')).join('')}${going ? myAva('xs') : ''}</span>${n} ${plural(n, ['идёт', 'идут', 'идут'])}${going && !mine ? ', вы тоже' : ''}</span>
@@ -916,12 +924,12 @@
 
   const walkPreview = () => {
     const d = S.walkDraft;
-    const w = { id: 'preview', day: Number(d.day), time: d.time || '—', title: d.title.trim() || 'Прогулка с колясками', zone: d.zone, pin: d.pin, detail: d.detail, host: 'me', age: d.age, going: ['me'], indoor: !!d.indoor };
+    const w = { id: 'preview', day: Number(d.day), time: d.time || '—', title: d.title.trim() || 'Прогулка с колясками', zone: d.zone, pin: d.pin, addr: d.addr, detail: d.detail, host: 'me', age: d.age, going: ['me'], indoor: !!d.indoor };
     return `<p class="day">${esc(dayLabel(w.day))}</p><div class="group">${walkItem(w, true)}</div>`;
   };
   const refreshPreview = () => { const el = document.getElementById('walk-preview'); if (el && S.walkDraft) el.innerHTML = walkPreview(); };
   V['new'] = () => {
-    if (!S.walkDraft) S.walkDraft = { day: '1', time: defaultTime(), ...lastPlace(), age: S.kids[0] || D.ages[2], title: '', indoor: false, dirty: false };
+    if (!S.walkDraft) S.walkDraft = { day: '1', time: defaultTime(), ...lastPlace(true), age: S.kids[0] || D.ages[2], title: '', indoor: false, dirty: false };
     const d = S.walkDraft;
     return `<div class="scr form has-bar preview"><div class="with-rail"><div class="rail-main">
       <div class="head"><div><h1>Новая прогулка</h1><p>Мамы рядом с детьми выбранного возраста получат приглашение.</p></div></div>
@@ -1026,6 +1034,7 @@
     <div class="group">
       <a class="row link" href="#phone"><span class="grow"><h3>Номер телефона</h3><p>${S.phone ? `+7 ••• •••-••-${S.phone.slice(-2)}. Сменить номер` : 'Не указан. Добавить номер — чтобы входить и по SMS'}</p></span>${chev}</a>
       <div class="row"><span class="grow"><h3>Подтверждён ${verifierName(S.verifyBy)}</h3><p>${S.verifiedAt ? new Date(S.verifiedAt + 'T12:00:00').toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }) : ''}</p></span></div>
+      <button class="row link" data-act="sub-open" aria-haspopup="dialog"><span class="grow"><h3>Подписка</h3><p>${subActive() ? 'Активна (демо). Точка на карте для новых прогулок' : 'Не оформлена. С ней — точка на карте для новых прогулок'}</p></span>${chev}</button>
       <button class="row link" data-act="logout"><span class="grow"><h3>Выйти</h3><p>Данные останутся. Войти снова — по номеру${S.phone ? '' : ' или через Госуслуги'}</p></span>${chev}</button>
     </div>
     <h2 class="sec" id="set-docs">Документы</h2>
@@ -1300,36 +1309,59 @@
   const DETAIL_ERR = 'Без адресов, номеров домов, ссылок и телефонов — так мы бережём безопасность мам. Напишите ориентир: «у главного входа».';
   const detailBad = t => !!t && (unsafeText(t) || PLACE_ADDR.test(t));
   const detailErr = (m, focus) => { const input = document.getElementById('pl-detail'), e = document.getElementById('pl-err'); e.textContent = m; e.hidden = false; input.setAttribute('aria-invalid', 'true'); if (focus) input.focus(); };
-  const lastPlace = () => {
-    const r = recentPlaces()[0];
-    return r ? { zone: r.zone, pin: r.pin, detail: r.detail } : { zone: zoneById(S.lastZone || 'park').id, pin: null, detail: '' };
+  const lastPlace = (forNew = false) => {
+    const r = recentPlaces(forNew ? 'new' : 'walk')[0];
+    return r ? { zone: r.zone, pin: r.pin, addr: r.addr || null, detail: r.detail } : { zone: zoneById(S.lastZone || 'park').id, pin: null, addr: null, detail: '' };
   };
-  const recentPlaces = () => S.recentPlaces.filter(r => r.pin || allZones().some(z => z.id === r.zone)).slice(0, 3);
+  // Recent places for a picker: «Гуляю сейчас» takes no address; a new walk without a subscription takes no point.
+  const recentPlaces = (f = 'walk') => S.recentPlaces
+    .filter(r => r.addr ? f === 'new' : r.pin ? f === 'walk' || subActive() : allZones().some(z => z.id === r.zone)).slice(0, 3);
   const rememberPlace = o => {
-    const r = { zone: o.zone || null, pin: o.pin || null, detail: o.detail || '' };
+    const r = { zone: o.zone || null, pin: o.pin || null, addr: o.addr || null, detail: o.detail || '' };
     S.recentPlaces = [r].concat(S.recentPlaces.filter(x => placeLabel(x) !== placeLabel(r) || JSON.stringify(x.pin) !== JSON.stringify(r.pin))).slice(0, 5);
     if (r.zone) S.lastZone = r.zone;
   };
   const placeField = (f, o, eid = f === 'new' ? 'nw-place-err' : 'walk-place-err') => `<div class="field"><div class="group"><button class="row link pick-row" data-act="pick-place" data-for="${f}" aria-haspopup="dialog" aria-describedby="${eid}">
-      <span class="row-ico" aria-hidden="true">${I.near}</span><span class="grow"><h3>Место встречи <span class="req" aria-hidden="true">*</span></h3><p>${esc(placeLabel(o) || 'Выберите на схеме или в списке мест района')}</p></span>${chev}</button></div>
-      <p class="err" id="${eid}" role="alert" hidden>Выберите место встречи — на схеме или в списке мест района.</p></div>`;
+      <span class="row-ico" aria-hidden="true">${I.near}</span><span class="grow"><h3>Место встречи <span class="req" aria-hidden="true">*</span></h3><p>${esc(placeLabel(o) || (f === 'new' ? 'Укажите адрес или место района' : 'Выберите на схеме или в списке мест района'))}</p></span>${chev}</button></div>
+      <p class="err" id="${eid}" role="alert" hidden>${f === 'new' ? 'Укажите место встречи: адрес или место района.' : 'Выберите место встречи — на схеме или в списке мест района.'}</p></div>`;
   let pick = null;
   const pickSel = () => `<b>Выбрано:</b> ${esc(placeName(pick) || 'пока ничего')}`;
   const pickName = () => !pick.pin ? '' : ownPlaces().length < PLACES_MAX
     ? '<button class="btn sm ghost" data-act="pl-name" aria-haspopup="dialog">Назвать и добавить в места района</button>'
     : '<p class="hint">Вы добавили три своих места — это максимум. Точку можно оставить без названия.</p>';
+  // A new walk takes an address (street, then house, from the district's data); a point on the map needs a subscription.
+  // «Гуляю сейчас» stays as it was: places and a free point, no address.
+  const isNew = () => !!pick && pick.for === 'new';
+  const canPoint = () => !isNew() || subActive();
+  const addrBlock = () => !G || !G.houses.size
+    ? `<p class="hint" id="pl-noaddr">Адреса этого района ещё не загружены из карты. Пока выберите место района${canPoint() ? ' или точку на схеме' : ''}.</p>`
+    : `<div class="field addr-field"><label for="pl-street">Улица</label>
+        <input id="pl-street" class="input" type="text" autocomplete="off" enterkeyhint="next" placeholder="Начните вводить название" value="${esc(pick.street || '')}" aria-controls="pl-street-list" aria-expanded="false">
+        <div class="dropdown" id="pl-street-list" hidden></div></div>
+      <div class="field addr-field"><label for="pl-house">Дом</label>
+        <input id="pl-house" class="input" type="text" autocomplete="off" enterkeyhint="done" placeholder="${pick.street ? 'Номер дома' : 'Сначала выберите улицу'}" value="${esc(pick.house || '')}"${pick.street ? '' : ' disabled'} aria-controls="pl-house-list" aria-expanded="false" aria-describedby="pl-addr-err">
+        <div class="dropdown" id="pl-house-list" hidden></div>
+        <p class="err" id="pl-addr-err" role="alert" hidden></p></div>`;
+  const mapHint = () => canPoint()
+    ? 'Нажмите на место, чтобы выбрать его, или на пустое место — например, у вашего двора, — чтобы поставить точку.'
+    : 'Нажмите на место района, чтобы выбрать его. Поставить точку на карте можно с подпиской.';
   const pickSheet = () => {
-    const rec = recentPlaces();
-    openSheet(`<h2 id="sheet-title" tabindex="-1">Место встречи</h2><p>Выберите место района или поставьте точку на схеме. Мамы увидят место областью, без адреса; детали — в чате.</p>
-      <div class="field"><label for="pl-q">Поиск места</label><div class="search-box">${I.search}<input id="pl-q" class="input" type="search" enterkeyhint="search" placeholder="Парк, сквер, площадка" value="${esc(pick.q || '')}" autocomplete="off"></div></div>
-      ${rec.length ? `<div class="field"><span class="lbl" id="pl-recent-lbl">Недавние</span><div class="chips" id="pl-recent" role="group" aria-labelledby="pl-recent-lbl">${rec.map((r, i) => `<button class="chip" data-act="pl-recent" data-i="${i}">${esc(placeLabel(r))}</button>`).join('')}</div></div>` : ''}
-      <div class="map pick" id="pl-map">${mapSvg({ pick: true, sel: pick.zone, pin: pick.pin, pinId: 'pl-pin' })}</div>
-      <p class="hint map-hint">Нажмите на место, чтобы выбрать его, или на пустое место — например, у вашего двора, — чтобы поставить точку.</p>
-      <div class="field"><span class="lbl" id="pl-list-lbl">Места района</span>
+    const rec = recentPlaces(pick.for);
+    const search = `<div class="field"><label for="pl-q">Поиск места</label><div class="search-box">${I.search}<input id="pl-q" class="input" type="search" enterkeyhint="search" placeholder="Парк, сквер, площадка" value="${esc(pick.q || '')}" autocomplete="off"></div></div>`;
+    const recent = rec.length ? `<div class="field"><span class="lbl" id="pl-recent-lbl">Недавние</span><div class="chips" id="pl-recent" role="group" aria-labelledby="pl-recent-lbl">${rec.map((r, i) => `<button class="chip" data-act="pl-recent" data-i="${i}">${esc(placeLabel(r))}</button>`).join('')}</div></div>` : '';
+    const map = `<div class="map pick" id="pl-map">${mapSvg({ pick: true, sel: pick.zone, pin: pick.pin, pinId: 'pl-pin', addr: pick.addr, addrId: 'pl-addr' })}</div>
+      <p class="hint map-hint" id="pl-map-hint">${mapHint()}</p>
+      ${canPoint() ? '' : `<div class="paywall" id="pl-paywall" hidden><p>Поставить точку на карте можно с подпиской. Адрес и места района — бесплатно.</p><button class="btn sm" data-act="sub-open" data-back="pick">Оформить подписку</button></div>`}`;
+    const list = `<div class="field"><span class="lbl" id="pl-list-lbl">Места района</span>
       <div class="group" id="pl-list" role="group" aria-labelledby="pl-list-lbl">${listZones().map(z => { const on = pick.zone === z.id, more = !on && !z.by && (z.rank ?? 0) >= PICK_TOP;
         return `<button class="row link vis pl-row ${on ? 'on' : ''}" data-act="pl-pick" data-id="${esc(z.id)}" data-key="${esc(ikey(z.name + ' ' + (z.kind || '')))}"${more ? ' data-more hidden' : ''} aria-pressed="${on}"><span class="mark" aria-hidden="true"></span><span class="grow"><h3>${esc(z.name)}</h3>${placeKind(z) ? `<p>${esc(placeKind(z))}</p>` : ''}</span></button>`; }).join('')}</div></div>
       ${listZones().some(z => (z.rank ?? 0) >= PICK_TOP) ? `<p class="hint" id="pl-more">Показаны ${PICK_TOP} крупных мест района. Остальные найдутся через поиск.</p>` : ''}
-      <p class="hint" id="pl-none" hidden>Такого места в списке нет. Поставьте точку на схеме — например, у вашего двора.</p>
+      <p class="hint" id="pl-none" hidden>Такого места в списке нет.${canPoint() ? ' Поставьте точку на схеме — например, у вашего двора.' : ''}</p>`;
+    const intro = isNew()
+      ? `Укажите адрес или выберите место района${subActive() ? ', или поставьте точку на схеме' : ''}. Улицу увидят все мамы района, номер дома — только те, кто записался на прогулку.`
+      : 'Выберите место района или поставьте точку на схеме. Мамы увидят место областью, без адреса; детали — в чате.';
+    openSheet(`<h2 id="sheet-title" tabindex="-1">Место встречи</h2><p>${intro}</p>
+      ${isNew() ? `${addrBlock()}${recent}${map}${search}${list}` : `${search}${recent}${map}${list}`}
       <p class="pl-sel" id="pl-sel" aria-live="polite">${pickSel()}</p>
       <div id="pl-name-row">${pickName()}</div>
       <div class="field"><label for="pl-detail">Уточнение <span class="opt">(необязательно)</span></label>
@@ -1338,6 +1370,26 @@
         <p class="err" id="pl-err" role="alert" hidden></p></div>
       <div class="btns"><button class="btn" data-act="pl-done">Выбрать место</button><button class="btn ghost" data-act="pl-cancel">Отменить</button></div>`, '#sheet-title');
     filterPlaces(pick.q || '');
+  };
+  // Street and house dropdowns: only values from the district's data can be chosen.
+  let streetItems = [];
+  const dropdown = (id, html) => { const el = document.getElementById(id); if (!el) return; el.innerHTML = html; el.hidden = !html; document.querySelector(`[aria-controls="${id}"]`)?.setAttribute('aria-expanded', String(!!html)); };
+  const showStreets = q => { streetItems = GEO.addrStreets(G, q);
+    dropdown('pl-street-list', streetItems.map((o, i) => `<button type="button" class="opt" data-act="pl-street-pick" data-i="${i}">${esc(o.h ? `${o.s}, ${o.h.n}` : o.s)}</button>`).join('')); };
+  const showHouses = q => dropdown('pl-house-list', (pick.street ? GEO.addrHouses(G, pick.street, q) : [])
+    .map(h => `<button type="button" class="opt" data-act="pl-house-pick" data-n="${esc(h.n)}">${esc(h.n)}</button>`).join(''));
+  const addrErr = m => { const e = document.getElementById('pl-addr-err'); if (!e) return; e.textContent = m; e.hidden = !m; document.getElementById('pl-house').toggleAttribute('aria-invalid', !!m); };
+  const setAddr = h => {
+    Object.assign(pick, { zone: null, pin: null, addr: { s: pick.street, n: h.n, x: h.x, y: h.y }, house: h.n });
+    const house = document.getElementById('pl-house'); if (house) { house.disabled = false; house.value = h.n; }
+    dropdown('pl-street-list', ''); dropdown('pl-house-list', ''); addrErr(''); pickRefresh();
+  };
+  // A place or a point was chosen: the address fields are emptied.
+  const clearAddr = () => {
+    Object.assign(pick, { addr: null, street: '', house: '' });
+    const st = document.getElementById('pl-street'), house = document.getElementById('pl-house');
+    if (st) st.value = ''; if (house) { house.value = ''; house.disabled = true; house.placeholder = 'Сначала выберите улицу'; }
+    dropdown('pl-street-list', ''); dropdown('pl-house-list', ''); addrErr('');
   };
   const PICK_TOP = 20; // a real district has dozens of places: the biggest ones are listed, the rest are found by search
   const filterPlaces = q => {
@@ -1354,14 +1406,23 @@
   // Update the picker in place: the sheet keeps its scroll and focus.
   const pickRefresh = () => {
     const map = document.getElementById('pl-map'); if (!map) return;
-    map.innerHTML = mapSvg({ pick: true, sel: pick.zone, pin: pick.pin, pinId: 'pl-pin' });
+    map.innerHTML = mapSvg({ pick: true, sel: pick.zone, pin: pick.pin, pinId: 'pl-pin', addr: pick.addr, addrId: 'pl-addr' });
+    const pay = document.getElementById('pl-paywall'); if (pay) pay.hidden = true;
     document.querySelectorAll('#pl-list .pl-row').forEach(b => { const on = b.dataset.id === pick.zone; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     document.getElementById('pl-sel').innerHTML = pickSel();
     document.getElementById('pl-name-row').innerHTML = pickName();
     document.getElementById('pl-err').hidden = true; document.getElementById('pl-detail').removeAttribute('aria-invalid');
   };
-  const pickKeep = () => { pick.detail = document.getElementById('pl-detail').value; pick.q = document.getElementById('pl-q').value; };
+  const pickKeep = () => { pick.detail = document.getElementById('pl-detail').value; pick.q = document.getElementById('pl-q').value;
+    const house = document.getElementById('pl-house'); if (house) pick.house = house.value; };
   const pickBack = () => { const f = pick.for; pick = null; if (f === 'walk') walkSheet('[data-act="pick-place"]'); else closeSheet(); };
+  // ---------- Subscription (demo): no payment; on and off in one tap, as the law on auto-payments asks ----------
+  let subBack = null;
+  const subSheet = () => openSheet(`<h2 id="sheet-title">Подписка MommyFlow</h2>
+      <p>${subActive() ? 'Подписка активна.' : 'С подпиской можно поставить точку на карте, когда вы создаёте прогулку.'} Адрес и места района остаются бесплатными.</p>
+      <p class="hint">Демо: оплаты нет, подписка включается и отключается сразу. Цена и способ оплаты появятся позже.</p>
+      <div class="btns">${subActive() ? '<button class="btn ghost" data-act="sub-off">Отключить подписку</button>' : '<button class="btn" data-act="sub-on">Оформить подписку</button>'}<button class="btn ghost" data-act="sub-close">Закрыть</button></div>`);
+  const subReturn = () => { const back = subBack; subBack = null; if (back === 'pick' && pick) { pickSheet(); return; } closeSheet(true); rerender('[data-act="sub-open"]'); };
   const statusSheet = () => openSheet(`<h2 id="sheet-title">Как вас видят</h2><p>Точный адрес не видит никто. Статус можно поменять в любой момент.</p>
       <div class="group vis-list" role="group" aria-labelledby="sheet-title">${visRows(['now', 'plan', 'hidden'])}</div>
       <div class="btns">${S.walking ? '<button class="btn ghost" data-act="stop-walk">Закончить прогулку</button>' : ''}<button class="btn ghost" data-act="close-sheet">Закрыть</button></div>`);
@@ -1588,7 +1649,8 @@
         // A tap near a place (its mark or its name) picks it; anywhere else puts a point.
         const near = listZones().map(z => { const [lx, ly] = labelPos(z); return [z, Math.min(Math.hypot(z.x - x, z.y - y), Math.hypot(lx - x, ly - y))]; })
           .filter(([, d]) => d < 28).sort((a, b) => a[1] - b[1])[0];
-        Object.assign(pick, near ? { zone: near[0].id, pin: null } : { zone: null, pin: { x, y } }); pickRefresh(); return;
+        if (!near && !canPoint()) { const pay = document.getElementById('pl-paywall'); pay.hidden = false; pay.scrollIntoView({ block: 'nearest' }); return; }
+        clearAddr(); Object.assign(pick, near ? { zone: near[0].id, pin: null } : { zone: null, pin: { x, y } }); pickRefresh(); return;
       }
       if (ownPlaces().length >= PLACES_MAX) { toast('Вы добавили три своих места — это максимум. Удалите одно в его карточке на схеме.'); return; }
       placeDraft = { back: 'map', x, y, name: '' }; placeSheet();
@@ -1599,27 +1661,50 @@
       const f = el.dataset.for;
       if (f === 'walk') { const note = document.getElementById('walk-note'); if (note) draft.note = note.value; }
       const o = f === 'walk' ? draft : S.walkDraft;
-      pick = { for: f, zone: o.zone || null, pin: o.pin || null, detail: o.detail || '', q: '' }; pickSheet();
+      const addr = f === 'new' && o.addr ? o.addr : null;
+      pick = { for: f, zone: o.zone || null, pin: f === 'new' && !subActive() ? null : o.pin || null, addr, street: addr ? addr.s : '', house: addr ? addr.n : '', detail: o.detail || '', q: '' }; pickSheet();
     },
-    'pl-pick': el => { Object.assign(pick, { zone: el.dataset.id, pin: null }); pickRefresh(); },
+    'pl-pick': el => { clearAddr(); Object.assign(pick, { zone: el.dataset.id, pin: null }); pickRefresh(); },
     'pl-recent': el => {
-      const r = recentPlaces()[+el.dataset.i]; if (!r) return;
-      Object.assign(pick, { zone: r.zone, pin: r.pin, detail: r.detail }); document.getElementById('pl-detail').value = r.detail || ''; pickRefresh();
+      const r = recentPlaces(pick.for)[+el.dataset.i]; if (!r) return;
+      clearAddr(); Object.assign(pick, { zone: r.zone, pin: r.pin, detail: r.detail }); document.getElementById('pl-detail').value = r.detail || '';
+      if (r.addr) { pick.street = r.addr.s; const st = document.getElementById('pl-street'); if (st) st.value = r.addr.s; setAddr(r.addr); return; }
+      pickRefresh();
     },
+    'pl-street-pick': el => {
+      const it = streetItems[+el.dataset.i]; if (!it) return;
+      pick.street = it.s; pick.addr = null; pick.house = '';
+      const st = document.getElementById('pl-street'), house = document.getElementById('pl-house');
+      st.value = it.s; dropdown('pl-street-list', '');
+      house.disabled = false; house.placeholder = 'Номер дома'; house.value = '';
+      if (it.h) { setAddr(it.h); return; }
+      house.focus(); showHouses(''); pickRefresh();
+    },
+    'pl-house-pick': el => { const h = GEO.addrExact(G, pick.street, el.dataset.n); if (h) setAddr(h); },
+    'sub-open': el => { subBack = el.dataset.back || null; if (subBack === 'pick' && pick) pickKeep(); subSheet(); },
+    'sub-on': () => { S.sub = { active: true, since: Date.now() }; save(); toast('Подписка оформлена. Это демо: без оплаты.'); subReturn(); },
+    'sub-off': () => { S.sub = { active: false }; save(); toast('Подписка отключена.'); subReturn(); },
+    'sub-close': () => subReturn(),
     'pl-name': () => { pickKeep(); placeDraft = { back: 'pick', x: pick.pin.x, y: pick.pin.y, name: '' }; placeSheet(); },
     'pl-cancel': () => pickBack(),
     'pl-done': () => {
       const detail = document.getElementById('pl-detail').value.trim().replace(/\s+/g, ' ');
-      if (!pick.zone && !pick.pin) { detailErr('Выберите место в списке или поставьте точку на схеме.', true); return; }
+      // A street was chosen: the house must be one from the list (typed in full counts).
+      if (isNew() && pick.street && !pick.addr) {
+        const house = document.getElementById('pl-house'), h = GEO.addrExact(G, pick.street, house.value);
+        if (h) setAddr(h);
+        else { addrErr('Выберите дом из списка — так мамы точно найдут место.'); house.focus(); return; }
+      }
+      if (!pick.zone && !pick.pin && !pick.addr) { detailErr(isNew() ? 'Укажите адрес или выберите место района.' : 'Выберите место в списке или поставьте точку на схеме.', true); return; }
       if (detailBad(detail)) { detailErr(DETAIL_ERR, true); return; }
-      const o = { zone: pick.zone || null, pin: pick.pin || null, detail }, f = pick.for; pick = null;
+      const o = { zone: pick.zone || null, pin: pick.pin || null, addr: pick.addr || null, detail }, f = pick.for; pick = null;
       if (f === 'walk') { Object.assign(draft, o); walkSheet('[data-act="pick-place"]'); return; }
       Object.assign(S.walkDraft, o, { dirty: true }); save(); closeSheet(true); rerender('[data-act="pick-place"][data-for="new"]');
     },
     'walk-pin': el => {
-      const w = allWalks().find(x => x.id === el.dataset.id); if (!w || !w.pin) return;
-      openSheet(`<h2 id="sheet-title">Место встречи</h2><p><b>${esc(placeLabel(w))}</b>. Точку видят только мамы, которые записались на прогулку. Не пересылайте её другим.</p>
-        <div class="map pick" id="walk-pin">${mapSvg({ pick: true, pin: w.pin, pinId: 'walk-pin-dot', tap: false })}</div>
+      const w = allWalks().find(x => x.id === el.dataset.id); if (!w || !(w.pin || w.addr)) return;
+      openSheet(`<h2 id="sheet-title">Место встречи</h2><p><b>${esc(placeLabel(w))}</b>. ${w.addr ? 'Номер дома' : 'Точку'} видят только мамы, которые записались на прогулку. Не пересылайте ${w.addr ? 'его' : 'её'} другим.</p>
+        <div class="map pick" id="walk-pin">${mapSvg({ pick: true, pin: w.addr ? null : w.pin, pinId: 'walk-pin-dot', addr: w.addr, addrId: 'walk-addr-dot', tap: false })}</div>
         <div class="btns"><button class="btn ghost" data-act="close-sheet">Закрыть</button></div>`);
     },
     'place-cancel': () => placeBack(null),
@@ -1813,8 +1898,8 @@
       const d = S.walkDraft, time = document.getElementById('nw-time');
       d.title = document.getElementById('nw-title').value; d.time = time.value;
       if (!d.time) { time.focus(); toast('Укажите время прогулки, чтобы мамы знали, когда выходить.'); return; }
-      if (!d.zone && !d.pin) { document.getElementById('nw-place-err').hidden = false; document.querySelector('[data-act="pick-place"][data-for="new"]').focus(); return; }
-      const w = { id: 'm' + Date.now(), day: Number(d.day), time: d.time, title: d.title.trim() || 'Прогулка с колясками', zone: d.zone || null, pin: d.pin || null, detail: d.detail || '', host: 'me', age: d.age, going: ['me'], indoor: !!d.indoor };
+      if (!d.zone && !d.pin && !d.addr) { document.getElementById('nw-place-err').hidden = false; document.querySelector('[data-act="pick-place"][data-for="new"]').focus(); return; }
+      const w = { id: 'm' + Date.now(), day: Number(d.day), time: d.time, title: d.title.trim() || 'Прогулка с колясками', zone: d.zone || null, pin: d.pin || null, addr: d.addr || null, detail: d.detail || '', host: 'me', age: d.age, going: ['me'], indoor: !!d.indoor };
       S.myWalks.push(w); S.going.push(w.id); S.walkTab = 'mine'; rememberPlace(w); S.walkDraft = null; save();
       go('walks');
       toast(`Прогулка создана. Мамы с детьми ${w.age} получат приглашение.`);
@@ -1941,6 +2026,17 @@
     }
     if (t.id === 'district-q') filterDistricts(t.value);
     if (t.id === 'pl-q' && pick) { pick.q = t.value; filterPlaces(t.value); }
+    if (t.id === 'pl-street' && pick) {
+      // Editing the street lets the chosen one go: the house waits for a new street.
+      const had = !!pick.addr; Object.assign(pick, { street: '', house: '', addr: null });
+      const house = document.getElementById('pl-house'); house.value = ''; house.disabled = true; house.placeholder = 'Сначала выберите улицу';
+      dropdown('pl-house-list', ''); addrErr(''); showStreets(t.value); if (had) pickRefresh();
+    }
+    if (t.id === 'pl-house' && pick) {
+      pick.house = t.value; addrErr('');
+      if (pick.addr && pick.addr.n !== t.value) { pick.addr = null; pickRefresh(); }
+      showHouses(t.value);
+    }
     if (t.id === 'pl-detail') { document.getElementById('pl-err').hidden = true; t.removeAttribute('aria-invalid'); }
     if (t.id === 'place-name') { const e = document.getElementById('place-err'); if (e) e.hidden = true; t.removeAttribute('aria-invalid'); }
     if (t.id === 'name') { S.name = t.value; save(); }
@@ -2016,13 +2112,16 @@
       D.zones = real.concat(dk, yard);
       slot = { park: sl.park.id, river: sl.river.id, school: sl.school.id, raduga: sl.raduga.id };
       D.walks.forEach(w => { w.pin = w.pin0 && sl.mall ? { x: sl.mall.x, y: sl.mall.y } : w.pin0; });
+      // A walk «у дома»: the house of the district nearest to the park, when the file has houses.
+      const near = [...G.houses].flatMap(([st, hs]) => hs.map(h => ({ s: st, ...h }))).sort((a, b) => Math.hypot(a.x - sl.park.x, a.y - sl.park.y) - Math.hypot(b.x - sl.park.x, b.y - sl.park.y))[0];
+      D.walks.forEach(w => { w.addrAt = w.addr0 && near ? { s: near.s, n: near.n, x: near.x, y: near.y } : null; });
     } else {
       D.zones = JSON.parse(JSON.stringify(ZONES0));
-      D.walks.forEach(w => { w.pin = w.pin0; });
+      D.walks.forEach(w => { w.pin = w.pin0; w.addrAt = null; });
     }
     const to = id => slot[id] || id;
     D.moms.forEach(m => { m.zone = to(m.slot); });
-    D.walks.forEach(w => { w.zone = w.slot ? to(w.slot) : null; });
+    D.walks.forEach(w => { w.zone = w.addrAt ? null : w.slot ? to(w.slot) : null; w.addr = w.addrAt; });
     S.places.forEach(p => { if (!p.dist) p.dist = placeKey(); });
     const known = id => D.zones.some(z => z.id === id) || S.places.some(p => p.id === id);
     const fix = id => { const v = id == null ? null : to(id); return v && known(v) ? v : null; };

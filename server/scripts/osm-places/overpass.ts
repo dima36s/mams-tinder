@@ -34,7 +34,8 @@ export function pickBoundary<T extends Rel>(els: T[], kind: Target['kind']): T |
   return rels.filter(e => lvl(e) >= 4).sort((a, b) => lvl(a) - lvl(b))[0] ?? null;
 }
 
-// Everything the file needs, in one query: places with their centres, named streets with their lines, green, water, the outline.
+// Everything the file needs, in one query: places with their centres, named streets with their lines, green, water,
+// houses with an address (street + number, for the meeting place), the outline.
 export function featuresQuery(relId: number): string {
   if (!Number.isSafeInteger(relId) || relId <= 0) throw new Error('Неверный номер границы');
   const area = 3_600_000_000 + relId;
@@ -44,6 +45,7 @@ export function featuresQuery(relId: number): string {
     'way(area.d)["highway"~"^(trunk|primary|secondary|tertiary|residential|living_street|unclassified|pedestrian)$"]["name"];out geom;' +
     '(way(area.d)["leisure"~"^(park|garden)$"];rel(area.d)["leisure"~"^(park|garden)$"];way(area.d)["landuse"="forest"];' +
     'way(area.d)["natural"~"^(wood|water)$"];rel(area.d)["natural"="water"];way(area.d)["waterway"~"^(river|canal)$"];);out geom;' +
+    'way(area.d)["addr:housenumber"]["addr:street"];out tags center;node(area.d)["addr:housenumber"]["addr:street"];out;' +
     `rel(id:${relId});out geom;`;
 }
 

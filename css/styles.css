@@ -665,3 +665,16 @@ fieldset.field > legend { padding: 0; }
 .own-add label { font-size: var(--fs-2nd); font-weight: 600; }
 .own-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .own-row .input { flex: 1 1 200px; min-width: 0; }
+
+/* «Место встречи» of a new walk: street and house dropdowns, the subscription note */
+.addr-field { position: relative; }
+.dropdown { margin-top: 4px; border: 1px solid var(--edge); border-radius: 12px; background: var(--card); overflow: hidden auto; max-height: 264px; }
+.dropdown[hidden] { display: none; }
+.dropdown .opt { display: block; width: 100%; min-height: var(--tap); padding: 10px 14px; border: 0; border-bottom: 1px solid var(--edge); background: none; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.dropdown .opt:last-child { border-bottom: 0; }
+.dropdown .opt:hover { background: var(--scr); }
+.dropdown .opt:focus-visible { outline: 2px solid var(--pine); outline-offset: -2px; }
+#pl-house:disabled { opacity: .6; }
+.paywall { margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 12px; background: var(--scr); }
+.paywall[hidden] { display: none; }
+.paywall p { margin: 0 0 8px; }
