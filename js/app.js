@@ -352,7 +352,10 @@
   const mapSvg = (o = {}) => {
     const pick = !!o.pick;
     const counts = pick ? {} : zoneCounts();
-    const zones = schemeZones(pick, o.sel).map(({ z, label, n }) => {
+    // The landing page shows an example with plain kinds of places, not names a real district would not have.
+    const LANDING = { yard: 'Двор', park: 'Парк', river: 'Набережная', school: 'Стадион', raduga: 'Площадка', dk: 'Сквер' };
+    const list = o.landing ? ZONES0.map(z => ({ z: { ...z, name: LANDING[z.id] || z.name }, label: true, n: { yard: 1, park: 2 }[z.id] || 0 })) : schemeZones(pick, o.sel);
+    const zones = list.map(({ z, label, n }) => {
       // A place without a name on the scheme is a small dot: it is in the list and the search.
       if (!label) return `<circle cx="${z.x}" cy="${z.y}" r="3.5" fill="var(--muted)" opacity=".45"/>`;
       // A place a mom added, or a yard, is an area of about 200 m, never a point.
@@ -380,7 +383,7 @@
     return `<svg viewBox="0 0 360 290" ${o.tap === false ? '' : 'data-act="map-tap"'} role="img" aria-label="${say}">
       <defs><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter></defs>
       <rect width="360" height="290" fill="var(--ground)"/>
-      ${G ? GEO.layers(G.shape) : exampleMap()}
+      ${G && !o.landing ? GEO.layers(G.shape) : exampleMap()}
       ${zones}${nearMark}${me}${addrMark}${pin}
     </svg>`;
   };
@@ -539,7 +542,7 @@
     <section class="land-sec land-how" id="how">
       <div><h2>Как это работает</h2>
         <ol class="how">${HOW.map(([t, d]) => `<li><h3>${t}</h3><p>${d}</p></li>`).join('')}</ol></div>
-      <div class="how-shot" aria-hidden="true" inert><div class="map">${mapSvg()}</div><div class="live"><button><span class="pulse"></span>Начать прогулку</button></div></div>
+      <div class="how-shot" aria-hidden="true" inert><div class="map">${mapSvg({ landing: true })}</div><div class="live"><button><span class="pulse"></span>Начать прогулку</button></div></div>
     </section>
     <section class="land-band" id="safety">
       <div class="land-inner"><h2>Безопасность с первого дня</h2>
@@ -834,11 +837,12 @@
   const momsResults = () => {
     const list = momsFiltered(), n = list.length;
     if (S.momsView === 'scheme') return `<div class="scheme">
+      ${G ? '' : '<p class="hint example-note">Места вашего района ещё не загружены из карты — пока на схеме пример.</p>'}
       <div class="map" id="zone-map">${mapSvg()}${zoneHits()}</div>
       <div class="live"><button class="${S.walking ? 'on' : ''}" data-act="${S.walking ? 'stop-walk' : 'start-walk'}"><span class="pulse"></span>${S.walking ? 'Закончить прогулку' : 'Гуляю сейчас'}</button></div>
       <p class="live-note" aria-live="polite">${S.walking ? `Вы гуляете: ${esc(placeLabel(S.walking))}, ещё ${walkLeft()} мин. Мамы района видят только ${S.walking.zone ? 'это место' : 'область вокруг точки'}, без адреса.` : 'На схеме места района и области вокруг точек. Точный адрес не видит никто.'}</p>
       <p class="hint map-hint">Нажмите на место — увидите, кто там гуляет. Нажмите на пустое место схемы, чтобы добавить своё.</p>
-      <p class="small muted osm-note">${G ? 'Карта и названия мест: © участники OpenStreetMap.' : 'Места этого района ещё не загружены из карты — на схеме пример.'}</p>
+      ${G ? '<p class="small muted osm-note">Карта и названия мест: © участники OpenStreetMap.</p>' : ''}
       <div class="add-row">${addPlaceBtn('map')}</div></div>`;
     return `<div class="group" id="moms-list">${n ? list.map(momRow).join('')
       : S.filters.q && lastSuggest.length ? `<div class="empty"><h3>По имени и интересам никого</h3><p>Если это улица или место — выберите его в подсказках выше: мамы выстроятся по расстоянию.</p></div>`
@@ -857,6 +861,9 @@
   const suggestHtml = q => {
     const { items, house } = GEO.suggest(allZones().filter(z => z.kind !== 'point'), G ? G.streets : [], q || '');
     lastSuggest = items;
+    // No map data for the district: an address cannot be found yet — say so instead of showing nothing.
+    if (!items.length && !G && /[а-яё]{3}/i.test(q || '') && !momsFiltered().length)
+      return '<p class="hint">Улицы и адреса вашего района ещё не загружены из карты: поиск по адресу заработает после загрузки. Пока ищите по имени мамы или интересу.</p>';
     if (!items.length) return '';
     return `<span class="lbl" id="sg-lbl">Улицы и места района</span><div class="group" role="group" aria-labelledby="sg-lbl">${items.map((it, i) => `<button class="row link" data-act="near-pick" data-i="${i}">
       <span class="row-ico" aria-hidden="true">${I.near}</span><span class="grow"><h3>${esc(it.name)}</h3><p>${it.kind === 'street' ? 'Улица: покажем мам рядом с ней' : `${esc(placeKind(zoneById(it.id)) || 'Место района')}: покажем мам рядом`}</p></span></button>`).join('')}</div>
