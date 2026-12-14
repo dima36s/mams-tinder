@@ -521,6 +521,99 @@
      "lon": 60.532
     }
    ]
+  },
+  {
+   "type": "node",
+   "id": 40,
+   "tags": {
+    "addr:street": "улица Павла Шаманова",
+    "addr:housenumber": "20"
+   },
+   "lat": 56.7835,
+   "lon": 60.508
+  },
+  {
+   "type": "way",
+   "id": 41,
+   "tags": {
+    "addr:street": "улица Павла Шаманова",
+    "addr:housenumber": "2",
+    "building": "apartments"
+   },
+   "center": {
+    "lat": 56.7835,
+    "lon": 60.503
+   }
+  },
+  {
+   "type": "node",
+   "id": 42,
+   "tags": {
+    "addr:street": "улица Павла Шаманова",
+    "addr:housenumber": "22к1"
+   },
+   "lat": 56.7836,
+   "lon": 60.514
+  },
+  {
+   "type": "node",
+   "id": 43,
+   "tags": {
+    "addr:street": "улица Павла Шаманова",
+    "addr:housenumber": "10"
+   },
+   "lat": 56.7834,
+   "lon": 60.511
+  },
+  {
+   "type": "node",
+   "id": 44,
+   "tags": {
+    "addr:street": "Академическая улица",
+    "addr:housenumber": "5"
+   },
+   "lat": 56.786,
+   "lon": 60.5305
+  },
+  {
+   "type": "node",
+   "id": 45,
+   "tags": {
+    "addr:street": "Академическая улица",
+    "addr:housenumber": "<b>1</b>"
+   },
+   "lat": 56.7861,
+   "lon": 60.5306
+  },
+  {
+   "type": "node",
+   "id": 46,
+   "tags": {
+    "addr:street": "улица Павла Шаманова",
+    "addr:housenumber": "20"
+   },
+   "lat": 56.78351,
+   "lon": 60.50801
+  },
+  {
+   "type": "node",
+   "id": 47,
+   "tags": {
+    "addr:street": "улица Павла Шаманова",
+    "addr:housenumber": "2а"
+   },
+   "lat": 56.7835,
+   "lon": 60.5035
+  },
+  {
+   "type": "node",
+   "id": 48,
+   "tags": {
+    "addr:street": "улица\u0000 Ложная",
+    "addr:housenumber": "3"
+   },
+   "lat": 56.7835,
+   "lon": 60.5036
   }
  ]
 }

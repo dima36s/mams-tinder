@@ -7,6 +7,8 @@ globalThis.MR_GEO = (() => {
   const txt = (v, max = 100) => typeof v === 'string' && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f\u2028\u2029<>]/.test(v);
   const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
   const pt = q => Array.isArray(q) && num(q[0], -500, 900) && num(q[1], -500, 800);
+  // A house number as people write it: «20», «2а», «22к1», «20/1». Starts with a digit.
+  const HOUSE_NO = /^[0-9][0-9А-Яа-яЁёA-Za-z\/ .-]{0,15}$/;
 
   // Files to try, in order: the district's own, then the whole city's.
   const filesFor = (districtId, cityId) => [districtId, cityId]
@@ -25,7 +27,19 @@ globalThis.MR_GEO = (() => {
       .slice(0, 30000).map(s => ({ n: s.n, p: s.p.map(q => [q[0], q[1]]) }));
     const shape = {};
     for (const l of LAYERS) { const v = raw.shape && raw.shape[l]; shape[l] = typeof v === 'string' && v.length < 3e6 && SAFE_PATH.test(v) ? v : ''; }
-    return { k: raw.k, places, streets, shape };
+    // Houses by street. A Map, not an object: a street named «__proto__» must stay just a name.
+    const houses = new Map();
+    if (raw.houses && typeof raw.houses === 'object' && !Array.isArray(raw.houses)) {
+      let total = 0;
+      for (const [st, list] of Object.entries(raw.houses)) {
+        if (total > 40000) break;
+        if (!txt(st) || !Array.isArray(list)) continue;
+        const ok = list.filter(h => Array.isArray(h) && typeof h[0] === 'string' && HOUSE_NO.test(h[0]) && num(h[1], 0, 360) && num(h[2], 0, 290))
+          .slice(0, 3000).map(h => ({ n: h[0], x: h[1], y: h[2] }));
+        if (ok.length) { houses.set(st, ok); total += ok.length; }
+      }
+    }
+    return { k: raw.k, places, streets, houses, shape };
   };
 
   // The map under the places: green, water, roads and the district's outline. Paths are already checked to be M/L/Z and numbers.
@@ -87,10 +101,38 @@ globalThis.MR_GEO = (() => {
     return { items: ps.concat(ss).sort((a, b) => a.r - b.r).slice(0, max).map(({ r, ...it }) => it), house };
   };
 
+  // ---------- Address: street, then house, only values from the district's data ----------
+  const houseKey = h => String(h).toLowerCase().replace(/ё/g, 'е').replace(/корпус/g, 'к').replace(/строение/g, 'с').replace(/[\s.]/g, '');
+  // Streets that have houses, for what is typed. «Шаманова 22» also offers the houses that start with 22 on that street.
+  const addrStreets = (file, q, max = 8) => {
+    if (!file || !file.houses.size) return [];
+    const words = key(q).split(' ').filter(Boolean);
+    let no = '';
+    while (words.length > 1 && /^\d/.test(words[words.length - 1])) no = words.pop() + no;
+    if (words.join('').length < 3) return [];
+    const rank = n => (key(n).startsWith(words[0]) ? 0 : 1000) + n.length;
+    const out = [];
+    for (const st of [...file.houses.keys()].filter(st => fits(words, st)).sort((a, b) => rank(a) - rank(b))) {
+      const hs = no ? file.houses.get(st).filter(h => houseKey(h.n).startsWith(houseKey(no))) : [];
+      if (no && hs.length) hs.slice(0, 3).forEach(h => out.push({ s: st, h }));
+      else out.push({ s: st, h: null });
+      if (out.length >= max) break;
+    }
+    return out.slice(0, max);
+  };
+  // Houses of a street that start with what is typed; nothing typed — the first ones.
+  const addrHouses = (file, street, q, max = 12) => {
+    const list = file && file.houses.get(street);
+    if (!list) return [];
+    const k = houseKey(q || '');
+    return list.filter(h => !k || houseKey(h.n).startsWith(k)).slice(0, max);
+  };
+  const addrExact = (file, street, q) => { const list = file && file.houses.get(street); const k = houseKey(q || ''); return list && k ? list.find(h => houseKey(h.n) === k) || null : null; };
+
   // Metres from a point to the nearest of `pts` (scheme units × metres per unit), and how to say it.
   const distM = (k, pts, x, y) => Math.min(...pts.map(([px, py]) => Math.hypot(px - x, py - y))) * k;
   const say = m => m < 950 ? `≈ ${Math.max(100, Math.round(m / 100) * 100)} м`
     : m < 9500 ? `≈ ${String(Math.round(m / 100) / 10).replace('.', ',')} км` : `≈ ${Math.round(m / 1000)} км`;
 
-  return { filesFor, check, layers, slots, labelAt, overlap, freeSpot, parse, suggest, distM, say };
+  return { filesFor, check, layers, slots, labelAt, overlap, freeSpot, parse, suggest, addrStreets, addrHouses, addrExact, distM, say };
 })();

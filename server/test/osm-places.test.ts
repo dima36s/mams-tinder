@@ -86,6 +86,21 @@ test('streets are merged by name, with a few points each, for search', () => {
   for (const pts of Object.values(s)) for (const [x, y] of pts) { expect(Number.isInteger(x)).toBe(true); expect(Number.isInteger(y)).toBe(true); }
 });
 
+test('houses are kept per street, in natural order, once each, with checked numbers', () => {
+  const { houses } = file();
+  expect(Object.keys(houses).sort()).toEqual(['Академическая улица', 'улица Павла Шаманова']);
+  expect(houses['улица Павла Шаманова'].map(h => h[0])).toEqual(['2', '2а', '10', '20', '22к1']);
+  expect(houses['Академическая улица'].map(h => h[0])).toEqual(['5']);
+  for (const list of Object.values(houses)) for (const [, x, y] of list) {
+    expect(x).toBeGreaterThanOrEqual(0); expect(x).toBeLessThanOrEqual(360);
+    expect(y).toBeGreaterThanOrEqual(0); expect(y).toBeLessThanOrEqual(290);
+  }
+});
+
+test('a house is not a place: addresses do not change the list of places', () => {
+  expect(file().places).toHaveLength(11);
+});
+
 test('the scheme shapes are plain SVG paths: only M, L, Z and integers', () => {
   const { shape } = file();
   for (const k of ['edge', 'green', 'water', 'river', 'major', 'roads'] as const) {
@@ -105,6 +120,7 @@ test('a city file is the districts put together: places once, streets merged', (
   const f = toFile(merged, { ...meta, id: 'test' });
   expect(f.places.map(p => p.n).sort()).toEqual(file().places.map(p => p.n).sort());
   expect(f.streets).toHaveLength(5);
+  expect(f.houses['улица Павла Шаманова'].map(h => h[0])).toEqual(['2', '2а', '10', '20', '22к1']);
 });
 
 test('file names come from ids, nothing else', () => {
@@ -149,4 +165,5 @@ test('features are asked for inside the boundary area', () => {
   expect(q).toContain('leisure');
   expect(q).toContain('highway');
   expect(q).toContain('rel(id:123)');
+  expect(q).toContain('addr:housenumber');
 });
