@@ -678,3 +678,4 @@ fieldset.field > legend { padding: 0; }
 .paywall { margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 12px; background: var(--scr); }
 .paywall[hidden] { display: none; }
 .paywall p { margin: 0 0 8px; }
+.example-note { margin: 0 0 8px; padding: 10px 14px; border: 1px solid var(--edge); border-radius: 12px; background: var(--card); }

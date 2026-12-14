@@ -22,9 +22,9 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
 
-        async def page(serve):
+        async def page(serve, width=375):
             """serve: file name → body (None = 404)."""
-            ctx = await b.new_context(viewport={'width': 375, 'height': 812})
+            ctx = await b.new_context(viewport={'width': width, 'height': 812})
             pg = await ctx.new_page(); errs = []
             pg.on('pageerror', lambda e: errs.append(str(e)[:160]))
             async def handler(route):
@@ -126,7 +126,21 @@ async def main():
         await patch(pg, momsView='scheme'); await go(pg, 'moms')
         t = await pg.inner_text('main')
         check('without a file the scheme says it is an example', 'пример' in t.lower(), t[-400:])
+        check('…and says it above the scheme, where it is seen', await pg.evaluate("(() => { const n = document.querySelector('.example-note'), m = document.getElementById('zone-map'); return !!n && !!m && n.getBoundingClientRect().top < m.getBoundingClientRect().top; })()"), '')
+        await patch(pg, momsView='list'); await go(pg, 'moms')
+        await pg.fill('#moms-q', 'Ломоносова 8'); await pg.wait_for_timeout(200)
+        t = await pg.inner_text('#moms-suggest') if await pg.is_visible('#moms-suggest') else ''
+        check('an address typed without the map data gets a plain answer', 'не загружены' in t and 'адрес' in t.lower(), t)
+        await pg.fill('#moms-q', 'Аня'); await pg.wait_for_timeout(200)
+        check('…but not for a name', not await pg.is_visible('#moms-suggest'), await pg.inner_text('#moms-suggest'))
         check('no page errors without a file', not errs, errs)
+        await ctx.close()
+
+        print('The landing page shows an example, not made-up names')
+        ctx, pg, errs = await page({'ekaterinburg__akademicheskiy.json': FX}, 1280)
+        await pg.evaluate('localStorage.clear()'); await pg.goto(URL + '?land=1#welcome'); await pg.wait_for_timeout(500)
+        t = await pg.inner_text('.how-shot') if await pg.locator('.how-shot').count() else ''
+        check('the landing map has plain kinds of places', 'Двор' in t and 'Парк' in t and not any(x in t for x in MADE_UP + ['Площадка «Радуга»', 'Стадион школы']), t)
         await ctx.close()
 
         print('A broken or hostile file is cleaned')
