@@ -83,16 +83,18 @@
     face: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="11" r="6.5"/><path d="M9.5 10v.5M14.5 10v.5M10 13.5c1.2 1 2.8 1 4 0"/><path d="M5.5 21c1-2.5 3.5-4 6.5-4s5.5 1.5 6.5 4"/></svg>'
   };
   const chev = `<span class="chev">${I.chev}</span>`;
-  const okBadge = `<span class="ok" role="img" aria-label="Профиль проверен">${I.check}</span>`;
+  // Every mom in the app is verified, so no tick next to names (owner, 16.12). Next to the name goes «walking now».
+  const walkMark = `<span class="walk-mark" role="img" aria-label="Гуляет сейчас"></span>`;
   const ava = (name, hue, cls = '') => `<span class="ava ${cls}" style="--ab:light-dark(hsl(${hue} 45% 86%),hsl(${hue} 32% 26%));--af:light-dark(hsl(${hue} 45% 24%),hsl(${hue} 50% 86%))" aria-hidden="true">${esc((name || '?').slice(0, 1).toUpperCase())}</span>`;
   const myAva = cls => ava(S.name || 'Я', 152, cls);
   const iconBtn = (act, label, icon, extra = '', cls = '') => `<button class="icon-btn ${cls}" data-act="${act}" aria-label="${esc(label)}" data-tip="${esc(label)}" ${extra}>${icon}</button>`;
-  const dayLabel = off => {
-    if (off === 0) return 'Сегодня';
-    if (off === 1) return 'Завтра';
+  // Every day carries its date, today and tomorrow too (owner, 16.12): «Сегодня, 16 декабря», «Пятница, 18 декабря».
+  // Short form for chips: «Сегодня, 16 дек», «Пт, 18 дек».
+  const dayLabel = (off, short) => {
     const d = now(); d.setDate(d.getDate() + off);
-    const s = d.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
-    return s.charAt(0).toUpperCase() + s.slice(1);
+    const date = d.toLocaleDateString('ru-RU', { day: 'numeric', month: short ? 'short' : 'long' }).replace(/\.$/, '');
+    const day = off === 0 ? 'сегодня' : off === 1 ? 'завтра' : d.toLocaleDateString('ru-RU', { weekday: short ? 'short' : 'long' });
+    return `${day.charAt(0).toUpperCase() + day.slice(1)}, ${date}`;
   };
 
   // ---------- state ----------
@@ -123,7 +125,7 @@
   const syncKids = () => { if (S.children.length) S.kids = [...new Set(S.children.map(c => rangeOf(ageMonths(c))))]; };
   const kidsText = () => S.children.length ? S.children.map(kidAgeText).join(' и ') : S.kids.join(', ');
   const verifierName = id => (D.verifiers.find(v => v.id === id) || D.verifiers[0]).via;
-  // Where the name came from, «из …»: the name is set by verification only, so the badge next to it stays honest.
+  // Where the name came from, «из …»: the name is set by verification only, so moms can trust it.
   const nameSrc = id => (D.verifiers.find(v => v.id === id) || {}).from || 'сервиса подтверждения';
   // Район — только из списка города. district: id района, '' — весь город, null — ещё не выбран.
   const WHOLE = 'Весь город';
@@ -364,12 +366,12 @@
       // A place without a name on the scheme is a small dot: it is in the list and the search.
       if (!label) return `<circle cx="${z.x}" cy="${z.y}" r="3.5" fill="var(--muted)" opacity=".45"/>`;
       // A place a mom added, or a yard, is an area of about 200 m, never a point.
-      const area = z.by || z.kind === 'point' ? `<circle cx="${z.x}" cy="${z.y}" r="24" fill="var(--lamp)" opacity=".16" stroke="var(--lamp-edge)" stroke-dasharray="3 4"/>` : '';
+      const area = z.by || z.kind === 'point' ? `<circle cx="${z.x}" cy="${z.y}" r="24" fill="var(--live)" opacity=".14" stroke="var(--live-edge)" stroke-dasharray="3 4"/>` : '';
       const [lx, ly] = labelPos(z);
       const mine = pick ? o.sel === z.id : S.walking && S.walking.zone === z.id;
-      const glow = n ? `<circle cx="${z.x}" cy="${z.y}" r="34" fill="var(--lamp)" opacity=".45" filter="url(#soft)"/>` : '';
+      const glow = n ? `<circle cx="${z.x}" cy="${z.y}" r="34" fill="var(--live)" opacity=".3" filter="url(#soft)"/>` : '';
       const ring = mine ? `<circle cx="${z.x}" cy="${z.y}" r="21" fill="none" stroke="var(--pine)" stroke-width="2.5" stroke-dasharray="4 4"/>` : '';
-      const dot = n ? `<circle cx="${z.x}" cy="${z.y}" r="13" fill="var(--lamp)" stroke="var(--lamp-edge)"/><text class="count" x="${z.x}" y="${z.y + 4}" text-anchor="middle">${n}</text>`
+      const dot = n ? `<circle cx="${z.x}" cy="${z.y}" r="13" fill="var(--live)" stroke="var(--live-edge)"/><text class="count" x="${z.x}" y="${z.y + 4}" text-anchor="middle">${n}</text>`
         : `<circle cx="${z.x}" cy="${z.y}" r="5" fill="var(--muted)" opacity=".5"/>`;
       return `<g>${area}${glow}${ring}${dot}<text x="${lx}" y="${ly}" text-anchor="middle">${esc(z.name)}</text></g>`;
     }).join('');
@@ -377,11 +379,11 @@
     const nearMark = !pick && near ? `<g id="near-mark">${near.kind === 'street'
       ? near.pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5" fill="var(--card)" stroke="var(--pine)" stroke-width="2.5"/>`).join('')
       : `<circle cx="${near.pts[0][0]}" cy="${near.pts[0][1]}" r="24" fill="none" stroke="var(--pine)" stroke-width="2.5"/>`}</g>` : '';
-    const addrMark = o.addr ? `<g id="${o.addrId}"><circle cx="${o.addr.x}" cy="${o.addr.y}" r="14" fill="var(--lamp)" opacity=".55" stroke="var(--pine)" stroke-width="2"/><circle cx="${o.addr.x}" cy="${o.addr.y}" r="4.5" fill="var(--pine)"/></g>` : '';
-    const pin = o.pin ? `<circle id="${o.pinId}" cx="${o.pin.x}" cy="${o.pin.y}" r="22" fill="var(--lamp)" opacity=".6" stroke="var(--pine)" stroke-width="2" stroke-dasharray="4 4"/><circle cx="${o.pin.x}" cy="${o.pin.y}" r="4" fill="var(--pine)"/>` : '';
+    const addrMark = o.addr ? `<g id="${o.addrId}"><circle cx="${o.addr.x}" cy="${o.addr.y}" r="14" fill="var(--live)" opacity=".35" stroke="var(--pine)" stroke-width="2"/><circle cx="${o.addr.x}" cy="${o.addr.y}" r="4.5" fill="var(--pine)"/></g>` : '';
+    const pin = o.pin ? `<circle id="${o.pinId}" cx="${o.pin.x}" cy="${o.pin.y}" r="22" fill="var(--live)" opacity=".35" stroke="var(--pine)" stroke-width="2" stroke-dasharray="4 4"/><circle cx="${o.pin.x}" cy="${o.pin.y}" r="4" fill="var(--pine)"/>` : '';
     // Your own walk at a point: others see an area around it, without the point itself.
     const wp = !pick && S.walking && S.walking.pin;
-    const me = wp ? `<g><circle cx="${wp.x}" cy="${wp.y}" r="24" fill="var(--lamp)" opacity=".16" stroke="var(--lamp-edge)" stroke-dasharray="3 4"/><circle cx="${wp.x}" cy="${wp.y}" r="21" fill="none" stroke="var(--pine)" stroke-width="2.5" stroke-dasharray="4 4"/><circle cx="${wp.x}" cy="${wp.y}" r="13" fill="var(--lamp)" stroke="var(--lamp-edge)"/><text class="count" x="${wp.x}" y="${wp.y + 4}" text-anchor="middle">1</text><text x="${Math.min(Math.max(wp.x, 40), 320)}" y="${wp.y > 250 ? wp.y - 20 : wp.y + 30}" text-anchor="middle">Вы гуляете</text></g>` : '';
+    const me = wp ? `<g><circle cx="${wp.x}" cy="${wp.y}" r="24" fill="var(--live)" opacity=".14" stroke="var(--live-edge)" stroke-dasharray="3 4"/><circle cx="${wp.x}" cy="${wp.y}" r="21" fill="none" stroke="var(--pine)" stroke-width="2.5" stroke-dasharray="4 4"/><circle cx="${wp.x}" cy="${wp.y}" r="13" fill="var(--live)" stroke="var(--live-edge)"/><text class="count" x="${wp.x}" y="${wp.y + 4}" text-anchor="middle">1</text><text x="${Math.min(Math.max(wp.x, 40), 320)}" y="${wp.y > 250 ? wp.y - 20 : wp.y + 30}" text-anchor="middle">Вы гуляете</text></g>` : '';
     const total = Object.values(counts).reduce((a, b) => a + b, 0) + (wp ? 1 : 0);
     const say = pick ? (o.tap === false ? 'Схема района с точкой места встречи.' : 'Схема района: нажмите на место, чтобы выбрать его, или на пустое место, чтобы поставить точку.')
       : `Схема района: сейчас ${plural(total, ['гуляет', 'гуляют', 'гуляют'])} ${total} ${plural(total, ['мама', 'мамы', 'мам'])}. Точное место не показывается, только зона.`;
@@ -446,10 +448,10 @@
     const live = liveOf(m.id), same = matches(m), both = common(m), rel = relation(m.id);
     // Every filter has a visible value in the row: age (kidNote), place and time, district, interests.
     const ints = m.interests.map(x => x.toLowerCase()).join(', ');
-    return `<a class="row link" href="#mom-${m.id}">${ava(m.name, m.hue)}<span class="grow"><h3>${esc(m.name)} ${okBadge}</h3>
+    return `<a class="row link" href="#mom-${m.id}">${ava(m.name, m.hue)}<span class="grow"><h3>${esc(m.name)}${live ? ` ${walkMark}` : ''}</h3>
       <p>${esc(m.kidNote)}. Обычно: ${esc(lc(zoneById(m.zone).name))}, ${esc(m.times.join(', ').toLowerCase())}${m.near ? '. Соседний район' : ''}</p>
       ${rel === 'in' ? '<p class="match">Хочет познакомиться с вами</p>' : rel === 'out' ? '<p>Запрос отправлен, ждём ответа</p>' : ''}
-      ${live ? `<p class="live-line"><span class="ldot" aria-hidden="true"></span>Гуляет сейчас: ${esc(zoneById(m.zone).name)}, ещё ${live.left} мин</p>` : ''}
+      ${live ? `<p class="live-line">Гуляет сейчас: ${esc(zoneById(m.zone).name)}, ещё ${live.left} мин</p>` : ''}
       ${near ? `<p class="near-line">${GEO.say(nearM(m))} от ${near.kind === 'street' ? 'выбранной улицы' : 'выбранного места'}</p>` : ''}
       <p>Интересы: ${esc(ints)}</p>
       ${same || both.length ? `<p class="match">Общее с вами: ${esc([same ? `дети ${m.kid}` : '', both.length ? `${both.length} ${plural(both.length, ['интерес', 'интереса', 'интересов'])}` : ''].filter(Boolean).join(', '))}</p>` : ''}</span>${chev}</a>`;
@@ -459,7 +461,7 @@
     if (id.startsWith('g-')) { const w = allWalks().find(x => 'g-' + x.id === id); return { title: w ? w.title : 'Прогулка', sub: 'Чат прогулки', to: 'в чат прогулки', hue: 45 }; }
     const m = momById(id); return { title: m ? m.name : 'Мама', sub: m ? `${m.kidNote}, ${zoneById(m.zone).name}` : '', to: m ? 'для ' + m.gen : '', hue: m ? m.hue : 0 };
   };
-  const groupPic = `<span class="ava" style="--ab:var(--lamp-soft);--af:var(--ink)" aria-hidden="true">${I.walks}</span>`;
+  const groupPic = `<span class="ava" style="--ab:var(--pine-soft);--af:var(--pine)" aria-hidden="true">${I.walks}</span>`;
 
   const todoItem = it => {
     const done = !!S.done[it.id];
@@ -902,7 +904,7 @@
       <div class="head"><div><h1>Поблизости</h1><p>${esc(placeText())}</p></div>${statusBtn()}</div>
       <a class="rec-note" href="#doc-rectech"><span class="grow">Порядок мам подбирается по правилам рекомендательных технологий</span>${chev}</a>
       ${tip('moms', 'Как работает поиск', 'Здесь мамы вашего района. Сначала те, кто гуляет сейчас, и с детьми вашего возраста. Чтобы написать маме, предложите знакомство: чат откроется, когда она примет запрос.')}
-      ${ask ? `<div class="panel lamp"><h3>Как прошла прогулка с ${esc(ask.ins)}?</h3><p>Подтвердите встречу. Так мамы видят, что с вами уже гуляли, а мы понимаем, что приложение работает.</p>
+      ${ask ? `<div class="panel now"><h3>Как прошла прогулка с ${esc(ask.ins)}?</h3><p>Подтвердите встречу. Так мамы видят, что с вами уже гуляли, а мы понимаем, что приложение работает.</p>
         <div class="row-btns"><button class="btn sm" data-act="met" data-v="yes">Подтвердить встречу</button><button class="btn sm ghost" data-act="met" data-v="no">Пропустить</button></div></div>` : ''}
       <div class="toolbar">
         <div class="search"><label for="moms-q">Поиск</label><div class="search-box">${I.search}<input id="moms-q" class="input" type="search" enterkeyhint="search" placeholder="Имя, интерес, улица или место" value="${esc(S.filters.q)}" autocomplete="off" aria-keyshortcuts="/"></div></div>
@@ -961,7 +963,7 @@
     return `<div class="scr form has-bar preview"><div class="with-rail"><div class="rail-main">
       <div class="head"><div><h1>Новая прогулка</h1><p>Мамы рядом с детьми выбранного возраста получат приглашение.</p></div></div>
       <div class="field"><label for="nw-title">Название <span class="opt">(необязательно)</span></label><input id="nw-title" class="input" data-draft="title" placeholder="Например, круг вокруг пруда" value="${esc(d.title)}" autocomplete="off"></div>
-      ${chipGroup('nw-day', 'Когда', [0, 1, 2, 3].map(x => [String(x), dayLabel(x).split(',')[0]]), v => d.day === v, 'wd-day', true)}
+      ${chipGroup('nw-day', 'Когда', [0, 1, 2, 3].map(x => [String(x), dayLabel(x, true)]), v => d.day === v, 'wd-day', true)}
       <div class="field"><label for="nw-time">Время <span class="req" aria-hidden="true">*</span></label><input id="nw-time" type="time" class="input" data-draft="time" value="${esc(d.time)}" aria-required="true"></div>
       ${placeField('new', d)}
       ${chipGroup('nw-age', 'Для кого', D.ages.map(a => [a, a]), v => d.age === v, 'wd-age', true)}
@@ -980,7 +982,7 @@
     const reqs = S.requestsIn.filter(r => !S.blocked.includes(r.mom));
     return `<div class="head"><div><h1>Чаты</h1><p>Договориться о месте и времени прогулки.</p></div></div>
       ${tip('chats', 'Как открывается чат', 'Написать маме можно, когда она примет ваш запрос на знакомство. Запросы к вам — вверху списка.')}
-      ${reqs.length ? `<h2 class="sec">Запросы на знакомство <span>${reqs.length}</span></h2><div class="group">${reqs.map(r => { const m = momById(r.mom); return `<div class="row">${ava(m.name, m.hue)}<div class="grow"><h3><a class="name-link" href="#mom-${m.id}">${esc(m.name)}</a> ${okBadge}</h3><p>${esc(m.kidNote)}. «${esc(r.text)}»</p>
+      ${reqs.length ? `<h2 class="sec">Запросы на знакомство <span>${reqs.length}</span></h2><div class="group">${reqs.map(r => { const m = momById(r.mom); return `<div class="row">${ava(m.name, m.hue)}<div class="grow"><h3><a class="name-link" href="#mom-${m.id}">${esc(m.name)}</a></h3><p>${esc(m.kidNote)}. «${esc(r.text)}»</p>
         <div class="row-btns" style="margin-top:8px"><button class="btn sm" data-act="req-accept" data-id="${m.id}">Принять запрос</button><button class="btn sm ghost" data-act="req-decline" data-id="${m.id}">Отклонить запрос</button></div></div></div>`; }).join('')}</div>
       <h2 class="sec">Переписки</h2>` : ''}
       <div class="group" id="chat-list">${ids.length ? ids.map(id => {
@@ -1008,7 +1010,7 @@
       <div class="chat-head">
         <a class="icon-btn back-btn" href="#chats" aria-label="Вернуться к чатам" data-tip="Вернуться к чатам">${I.back}</a>
         ${group ? groupPic : ava(c.title, c.hue)}
-        <div class="grow"><b>${esc(c.title)} ${group ? '' : okBadge}</b><span class="sub">${esc(c.sub)}</span></div>
+        <div class="grow"><b>${esc(c.title)}</b><span class="sub">${esc(c.sub)}</span></div>
         ${group ? '' : iconBtn('chat-menu', 'Показать действия', I.dots, `data-id="${esc(id)}" aria-haspopup="dialog"`, 'tip-end')}
       </div>
       ${S.safetySeen[id] ? '' : `<div class="note" style="margin:12px 16px 0">${I.shield}<div class="grow">Первую встречу назначайте днём в людном месте. Не отправляйте адрес и номер квартиры.<button class="btn sm ghost" data-act="safety-ok" data-id="${esc(id)}">Скрыть подсказку</button></div></div>`}
@@ -1049,8 +1051,8 @@
   V.profile = () => `<div class="scr settings"><div class="settings-grid">
     <nav class="set-nav" aria-label="Разделы профиля">${SET.map(([id, l]) => `<button data-act="jump" data-to="${id}">${l}</button>`).join('')}</nav>
     <div>
-    <div class="me">${myAva('lg')}<div><h1>${esc(S.name)} ${okBadge}</h1><p>Малыш: ${esc(kidsText())}</p></div></div>
-    <div class="note">${I.shield}<div class="grow">Профиль подтверждён ${verifierName(S.verifyBy)}. Значок проверки видят другие мамы.</div></div>
+    <div class="me">${myAva('lg')}<div><h1>${esc(S.name)}</h1><p>Малыш: ${esc(kidsText())}</p></div></div>
+    <div class="note">${I.shield}<div class="grow">Профиль подтверждён ${verifierName(S.verifyBy)}. В MommyFlow только подтверждённые мамы.</div></div>
     <h2 class="sec" id="set-about">О вас</h2>
     <div class="group">
       <button class="row link" data-act="name-info" aria-haspopup="dialog"><span class="grow"><h3>Имя</h3><p>${esc(S.name)} — из ${nameSrc(S.verifyBy)}</p></span>${chev}</button>
@@ -1102,10 +1104,10 @@
     return `<div class="scr detail">
       <div class="top"><a class="back" href="#moms">${I.back}Поблизости</a>${iconBtn('mom-menu', 'Показать действия', I.dots, `data-id="${m.id}" aria-haspopup="dialog"`, 'tip-end')}</div>
       <div class="mom-grid"><section class="mom-card-lg" aria-label="Профиль">
-      <div class="mom-hero">${ava(m.name, m.hue, 'lg')}<h1>${esc(m.name)} ${okBadge}</h1>
-        <p>Профиль подтверждён. ${esc(m.kidNote.charAt(0).toUpperCase() + m.kidNote.slice(1))}. Обычно гуляет: ${esc(zoneById(m.zone).name)}.</p>
+      <div class="mom-hero">${ava(m.name, m.hue, 'lg')}<h1>${esc(m.name)}${liveOf(m.id) ? ` ${walkMark}` : ''}</h1>
+        <p>${esc(m.kidNote.charAt(0).toUpperCase() + m.kidNote.slice(1))}. Обычно гуляет: ${esc(zoneById(m.zone).name)}.</p>
         <p>${m.walks} ${plural(m.walks, ['прогулка', 'прогулки', 'прогулок'])}, в приложении ${esc(m.since)}</p></div>
-      ${live ? `<div class="panel lamp" style="margin:16px 0 0"><h3>Гуляет сейчас: ${esc(zoneById(m.zone).name)}</h3><p>Ещё ${live.left} мин. ${esc(live.note)}</p>
+      ${live ? `<div class="panel now" style="margin:16px 0 0"><h3>Гуляет сейчас: ${esc(zoneById(m.zone).name)}</h3><p>Ещё ${live.left} мин. ${esc(live.note)}</p>
         <div class="row-btns">${rel === 'contact' ? `<button class="btn sm ${S.joined.includes(m.id) ? 'ghost' : ''}" data-act="join-now" data-id="${m.id}">${S.joined.includes(m.id) ? 'Отменить' : 'Присоединиться'}</button>` : rel === 'none' ? `<button class="btn sm" data-act="join-now" data-id="${m.id}">Попроситься присоединиться</button>` : ''}</div></div>` : ''}
       ${rel === 'contact' ? `<div class="row-btns" style="margin-top:16px"><button class="btn" style="flex:1" data-act="invite-walk" data-id="${m.id}" aria-haspopup="dialog">Позвать гулять</button><a class="btn ghost" style="flex:1" href="#chat-${m.id}">Написать</a></div>`
         : rel === 'out' ? `<div class="note" style="margin-top:16px">${I.info}<div class="grow">Запрос отправлен. Когда ${esc(m.name)} его примет, откроется чат.<button class="btn sm ghost" data-act="req-cancel" data-id="${m.id}">Отменить запрос</button></div></div>`
@@ -1235,7 +1237,7 @@
     current = name;
     navigating = true;
     render();
-    if (name === 'home' && S.onboarded && (intro || !S.introSeen)) { introStep = 0; introSheet(); first = false; return; }
+    if (name === 'home' && S.onboarded && (intro || !S.introSeen)) { introStep = 0; introFrom = ''; introSheet(); first = false; return; }
     if (!first) {
       if (name.startsWith('chat-') && isWide()) document.getElementById('msg')?.focus({ preventScroll: true });
       else view.focus({ preventScroll: true });
@@ -1301,7 +1303,7 @@
       ${placeField('walk', draft)}
       ${sheetChips('min', 'Сколько ещё гуляете', [['30', '30 минут'], ['60', '1 час'], ['120', '2 часа']], draft.min)}
       <div class="field"><label for="walk-note">Что вы делаете <span class="opt">(необязательно)</span></label><input id="walk-note" class="input" placeholder="Например, иду к горке" value="${esc(draft.note || '')}" autocomplete="off"></div>
-      <div class="btns"><button class="btn lamp" data-act="confirm-walk">Начать прогулку</button>${cancelBtn}</div>`, focusSel);
+      <div class="btns"><button class="btn" data-act="confirm-walk">Начать прогулку</button>${cancelBtn}</div>`, focusSel);
   };
   // A place on the scheme: who walks there now, walk here, show as a list; yours can be deleted, others' reported.
   const zoneSheet = id => {
@@ -1312,7 +1314,7 @@
       <p>${own ? 'Вы добавили это место. Его видят все мамы района.' : other ? `Место добавила ${esc((momById(z.by) || {}).name || 'мама района')}. Его видят все мамы района.` : z.g ? 'Название по ближайшей улице: в карте у этого места нет имени.' : G && z.rank != null ? 'Место района из карты OpenStreetMap.' : 'Место района.'}</p>
       <h3 class="lbl">Сейчас гуляют</h3>
       ${rows ? `<div class="group">${rows}</div>` : '<p class="hint">Сейчас здесь никто не гуляет.</p>'}
-      <div class="btns"><button class="btn lamp" data-act="zone-walk" data-id="${esc(id)}">${S.walking ? 'Перейти сюда' : 'Гуляю здесь'}</button><button class="btn ghost" data-act="zone-list" data-id="${esc(id)}">Показать списком</button></div>
+      <div class="btns"><button class="btn" data-act="zone-walk" data-id="${esc(id)}">${S.walking ? 'Перейти сюда' : 'Гуляю здесь'}</button><button class="btn ghost" data-act="zone-list" data-id="${esc(id)}">Показать списком</button></div>
       ${own ? `<button class="btn sm danger-ghost" data-act="place-delete" data-id="${esc(id)}" aria-haspopup="dialog">Удалить место</button>`
         : other ? `<button class="btn sm ghost" data-act="place-report" data-id="${esc(id)}">Пожаловаться на место</button>` : ''}`);
   };
@@ -1475,7 +1477,12 @@
     ['Поблизости', 'Мамы вашего района: сначала те, кто гуляет сейчас, и с детьми вашего возраста. Фильтры — район, возраст, интересы, место и время прогулки.'],
     ['Статус и безопасность', 'Выберите, как вас видят: «Гуляю сейчас», «Планирую прогулку» или «Скрыта». Адрес не видит никто, а чат открывается, когда мама примет запрос.']
   ];
-  let introStep = 0;
+  let introStep = 0, introFrom = '';
+  const introEnd = () => {
+    S.introSeen = true; save();
+    if (introFrom) { introFrom = ''; closeSheet(); return; } // focus goes back to «Как пользоваться приложением»
+    closeSheet(true); document.querySelector('.find')?.focus();
+  };
   const introSheet = () => openSheet(`<p class="small muted" style="margin:0 0 4px">Подсказка ${introStep + 1} из ${INTRO.length}</p><h2 id="sheet-title">${INTRO[introStep][0]}</h2><p>${INTRO[introStep][1]}</p>
       <div class="btns"><button class="btn" data-act="intro-next">${introStep < INTRO.length - 1 ? 'Показать следующую' : 'Начать пользоваться'}</button>${introStep < INTRO.length - 1 ? '<button class="btn ghost" data-act="intro-skip">Пропустить подсказки</button>' : ''}</div>`, null, 'center');
   const reqSheet = m => openSheet(`<h2 id="sheet-title">Познакомиться с ${esc(m.ins)}</h2><p>${esc(m.name)} увидит ваш профиль и сообщение. Чат откроется, когда она примет запрос.</p>
@@ -1654,7 +1661,7 @@
     },
     'verify-start': el => { verifyMsg = ''; providerSheet(el.dataset.id); },
     'name-info': () => openSheet(`<h2 id="sheet-title">Имя из ${nameSrc(S.verifyBy)}</h2>
-      <p>Имя приходит из ${nameSrc(S.verifyBy)} при подтверждении профиля. Так мамы знают, что вы — это вы, и значок проверки рядом с именем честный. Поменять имя вручную нельзя.</p>
+      <p>Имя приходит из ${nameSrc(S.verifyBy)} при подтверждении профиля. Так мамы знают, что вы — это вы. Поменять имя вручную нельзя.</p>
       <p>Если имя изменилось, пройдите подтверждение заново: возьмём имя из ответа сервиса.</p>
       <div class="btns"><button class="btn" data-act="reverify">Пройти подтверждение заново</button><button class="btn ghost" data-act="close-sheet">Закрыть</button></div>`, null, 'dialog'),
     'reverify': () => { S.reverify = true; verifyMsg = ''; save(); closeSheet(true); go('verify'); },
@@ -1837,9 +1844,10 @@
     },
     'mview': el => { S.momsView = el.dataset.v; save(); rerender(`[data-act="mview"][data-v="${S.momsView}"]`); },
     'tip-ok': el => { S.tips[el.dataset.id] = true; save(); el.closest('.tip').remove(); view.focus({ preventScroll: true }); },
-    'intro-next': () => { if (introStep < INTRO.length - 1) { introStep++; introSheet(); } else { S.introSeen = true; save(); closeSheet(true); document.querySelector('.find')?.focus(); } },
-    'intro-skip': () => { S.introSeen = true; save(); closeSheet(true); document.querySelector('.find')?.focus(); },
-    'intro-again': () => { S.tips = {}; S.introSeen = false; save(); go('home'); },
+    'intro-next': () => { if (introStep < INTRO.length - 1) { introStep++; introSheet(); } else introEnd(); },
+    'intro-skip': () => introEnd(),
+    // From the profile the hints open right there and close back to it (owner, 16.12: it used to leave for the home screen).
+    'intro-again': () => { S.tips = {}; save(); introFrom = current; introStep = 0; introSheet(); },
     'req-open': el => reqSheet(momById(el.dataset.id)),
     'req-send': el => {
       const id = el.dataset.id, m = momById(id);

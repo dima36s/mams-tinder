@@ -75,7 +75,9 @@ async def main():
         print('9 profile status plan:', (await st())['visibility'], '| focus', await pg.evaluate("document.activeElement.dataset.v"))
         await pg.click('[data-act="intro-again"]'); await pg.wait_for_timeout(300)
         print('  intro again:', await pg.evaluate("document.querySelector('.sheet h2')?.textContent"), '| tips reset', (await st())['tips'])
-        await pg.click('[data-act="intro-skip"]')
+        await pg.click('[data-act="intro-skip"]'); await pg.wait_for_timeout(200)
+        print('  intro from the profile stays on it:', await pg.evaluate('location.hash'))
+        await pg.evaluate("location.hash='#home'"); await pg.wait_for_timeout(200)
         # 10. old saved state migrates
         await pg.evaluate("""localStorage.setItem('mama-ryadom-proto-v1', JSON.stringify({onboarded:true, verified:true, city:{name:'Пермь',region:'Пермский край'}, area:'Мотовилиха', kids:['1–2 года'], name:'Таня', settings:{visible:false, notify:true, ageMatch:true}, chats:{anya:[], katya:[{who:'me',text:'hi',t:'1'}]}}))""")
         await pg.reload(); await pg.wait_for_timeout(300)
