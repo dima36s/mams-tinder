@@ -93,7 +93,7 @@ async def migration(t):
     check('video verification becomes Госуслуги', s.get('verifyBy') == 'gos', s.get('verifyBy'))
     check('old save lands on home', await t.hash() == '#home', await t.hash())
     note = await t.pg.evaluate("[...document.querySelectorAll('#view a[href=\"#child\"]')].map(a => a.innerText).join(' | ')")
-    check('home asks when the baby was born', 'Когда родился малыш' in note, note)
+    check('home asks the baby\'s age', 'Сколько малышу' in note, note)
     await t.clear(); await t.go('moms')
     s = await t.st()
     check('demo fill has one child by month', len(s.get('children') or []) == 1, s.get('children'))
@@ -174,7 +174,7 @@ async def verify(t):
     print('verify')
     await t.signup_phone(); await t.consent()
     ids = await t.pg.evaluate("[...document.querySelectorAll('[data-act=\"verify-start\"]')].map(b => b.dataset.id)")
-    check('four services, Госуслуги first', ids == ['gos', 'sber', 'tid', 'vtb'], ids)
+    check('six services: Госуслуги first, then MAX, banks, Альфа ID', ids == ['gos', 'max', 'sber', 'tid', 'vtb', 'alfa'], ids)
     body = await t.text()
     check('Госуслуги recommended', 'рекомендуем' in body, body[:300])
     check('no skip button', await t.pg.locator('#view :is(a,button):has-text("Пропустить")').count() == 0, 'skip found')
@@ -193,6 +193,7 @@ async def verify(t):
     check('verified via Сбер ID', s.get('verified') is True and s.get('verifyBy') == 'sber' and bool(s.get('verifiedAt')), {k: s.get(k) for k in ('verified', 'verifyBy', 'verifiedAt')})
     check('no gender or birth date kept', not any(k in raw for k in ['"gender"', '"birth', '"sex"']), raw[:200])
     check('name taken from the service', s.get('name') == 'Ирина', s.get('name'))
+    check('a bank suggests no city', await t.pg.locator('#city-hint').count() == 0 and not s.get('cityHint'), s.get('cityHint'))
 
 
 async def refusals(t):
@@ -213,7 +214,7 @@ async def refusals(t):
             await t.pg.click('[data-act="refused-exit"]'); await t.pg.wait_for_timeout(200)
             check(f'{case}: exit goes to welcome', await t.hash() == '#welcome', await t.hash())
         else:
-            check(f'{case}: services still offered', await t.pg.locator('[data-act="verify-start"]').count() == 4, 'list gone')
+            check(f'{case}: services still offered', await t.pg.locator('[data-act="verify-start"]').count() == 6, 'list gone')
 
 
 async def gos_login(t):
@@ -224,10 +225,17 @@ async def gos_login(t):
     await t.pg.check('#consent-ok'); await t.pg.click('[data-act="consent-next"]'); await t.pg.wait_for_timeout(250)
     sh = await t.sheet()
     check('then opens the Госуслуги sheet', 'Госуслуги' in sh and 'MommyFlow запрашивает' in sh, sh[:200])
+    check('Госуслуги sheet asks for the city, not the address', 'город из адреса' in sh and 'Улицу и дом не сохраняем' in sh, sh[:400])
     await t.pg.click('.sheet [data-act="provider-allow"]'); await t.pg.wait_for_timeout(1600)
     s = await t.st()
     check('Госуслуги: verified and in', await t.hash() == '#city' and s.get('signedIn') and s.get('verifyBy') == 'gos', [await t.hash(), s.get('signedIn'), s.get('verifyBy')])
     check('Госуслуги: no phone needed', s.get('phone', '') == '', s.get('phone'))
+    hint = await t.text('#city-hint') if await t.pg.locator('#city-hint').count() else ''
+    check('city step offers the city from Госуслуги', 'По адресу из Госуслуг ваш город — Воронеж' in hint, hint)
+    check('only the city name is kept', s.get('cityHint') == {'by': 'gos', 'name': 'Воронеж'}, s.get('cityHint'))
+    await t.pg.click('#city-hint [data-act="pick-city"]'); await t.pg.wait_for_timeout(200)
+    s = await t.st()
+    check('one tap picks it and the hint is forgotten', await t.hash() == '#area' and (s.get('city') or {}).get('name') == 'Воронеж' and 'cityHint' not in s, [await t.hash(), s.get('city'), s.get('cityHint')])
     await t.go('verify')
     body = await t.text()
     check('verify step shows done', 'Профиль подтверждён через Госуслуги' in body, body[:200])
@@ -245,32 +253,31 @@ async def child(t):
     await t.pg.click('#city-list button'); await t.pg.wait_for_timeout(150)
     await t.pg.click('#district-list label >> nth=0'); await t.pg.click('[data-act="area-next"]'); await t.pg.wait_for_timeout(200)
     check('child step is 4 of 5', 'Шаг 4 из 5' in await t.pg.evaluate("document.querySelector('.steps')?.getAttribute('aria-label') || ''"), await t.pg.evaluate("document.querySelector('.steps')?.getAttribute('aria-label')"))
+    # The privacy note sits on top, right under the heading.
+    order = await t.pg.evaluate("(() => { const n = [...document.querySelectorAll('#view .note')].find(e => e.innerText.includes('Имя и фото ребёнка')); const k = document.getElementById('kids'); return n && k ? !!(n.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING) : null; })()")
+    check('child name/photo note is above the fields', order is True, order)
     await t.pg.click('[data-act="child-next"]'); await t.pg.wait_for_timeout(100)
     err = await t.text('#kids-err') if await t.visible('#kids-err') else ''
-    check('empty child explains', 'Укажите месяц и год рождения' in err, err)
-
-    async def set_kid(i, m, y):
-        await t.pg.select_option(f'.kid-row >> nth={i} >> .kid-m', m)
-        await t.pg.select_option(f'.kid-row >> nth={i} >> .kid-y', y)
-    t_m, t_y = str(date.today().month), str(date.today().year)
-    if date.today().month < 12:
-        await set_kid(0, str(date.today().month + 1), t_y); await t.pg.click('[data-act="child-next"]'); await t.pg.wait_for_timeout(100)
-        err = await t.text('#kids-err') if await t.visible('#kids-err') else ''
-        check('future month explains', 'Этот месяц ещё не наступил' in err, err)
-    m36 = months_ago(36)
-    years = await t.pg.evaluate("[...document.querySelectorAll('.kid-row .kid-y option')].map(o => o.value)")
-    if m36[1] in years:
-        await set_kid(0, *m36); await t.pg.click('[data-act="child-next"]'); await t.pg.wait_for_timeout(100)
-        err = await t.text('#kids-err') if await t.visible('#kids-err') else ''
-        check('36 months explains', 'Подбираем мам с детьми до трёх лет' in err, err)
-    await set_kid(0, t_m, t_y)
+    check('empty child explains', 'Укажите возраст малыша' in err, err)
+    ages = await t.pg.evaluate("[...document.querySelectorAll('#kid-a-0 option')].map(o => o.value)")
+    check('age is one list from 0 to 35 months', ages == [''] + [str(i) for i in range(36)], ages[:5] + ['…'] + ages[-2:])
+    labels = await t.pg.evaluate("[...document.querySelectorAll('#kid-a-0 option')].map(o => o.textContent)")
+    check('ages read like people say them', labels[1:3] == ['до месяца', '1 месяц'] and '1 год 6 месяцев' in labels, labels[:3])
+    await t.pg.select_option('#kid-a-0', '0')
+    await t.pg.click('.kid-row >> nth=0 >> [data-act="kid-sex"][data-v="girl"]'); await t.pg.wait_for_timeout(100)
+    check('sex chip ticks', await t.pg.get_attribute('.kid-row >> nth=0 >> [data-act="kid-sex"][data-v="girl"]', 'aria-pressed') == 'true', 'not pressed')
     await t.pg.click('[data-act="child-add"]'); await t.pg.wait_for_timeout(100)
     check('second child row added', await t.pg.locator('.kid-row').count() == 2, await t.pg.locator('.kid-row').count())
-    await set_kid(1, *months_ago(35))
+    check('first child keeps age and sex after adding a row', await t.pg.input_value('#kid-a-0') == '0' and await t.pg.get_attribute('.kid-row >> nth=0 >> [data-act="kid-sex"][data-v="girl"]', 'aria-pressed') == 'true', await t.pg.input_value('#kid-a-0'))
+    await t.pg.select_option('#kid-a-1', '35')
     await t.pg.click('[data-act="child-next"]'); await t.pg.wait_for_timeout(200)
     s = await t.st()
     check('0 and 35 months accepted', await t.hash() == '#about', await t.hash())
     check('ranges for both children', sorted(s.get('kids') or []) == sorted(['0–3 мес', '2–3 года']), s.get('kids'))
+    kids = s.get('children') or [{}, {}]
+    check('sex saved for the first child only', kids[0].get('sex') == 'girl' and not kids[1].get('sex'), kids)
+    note = await t.pg.evaluate("(() => { const n = [...document.querySelectorAll('#view .note')].find(e => e.innerText.includes('Это увидят только проверенные мамы')); return n ? !!n.querySelector('svg') : null; })()")
+    check('«only verified moms» is a note with the shield, like the child note', note is True, note)
     check('name comes from the service, shown as text', await t.pg.locator('#name').count() == 0 and 'Ирина' in await t.pg.inner_text('main'), await t.pg.locator('#name').count())
     await t.pg.click('[data-act="about-next"]'); await t.pg.wait_for_timeout(300)
     s = await t.st()
@@ -285,7 +292,7 @@ async def account(t):
     await t.signup_phone('9123456789'); await t.consent(); await t.verify('sber')
     await t.pg.click('#city-list button'); await t.pg.wait_for_timeout(150)
     await t.pg.click('#district-list label >> nth=0'); await t.pg.click('[data-act="area-next"]'); await t.pg.wait_for_timeout(200)
-    await t.pg.select_option('.kid-row >> nth=0 >> .kid-m', months_ago(8)[0]); await t.pg.select_option('.kid-row >> nth=0 >> .kid-y', months_ago(8)[1])
+    await t.pg.select_option('#kid-a-0', '8'); await t.pg.click('[data-act="kid-sex"][data-v="boy"]')
     await t.pg.click('[data-act="child-next"]'); await t.pg.wait_for_timeout(200)
     await t.pg.click('[data-act="about-next"]'); await t.pg.wait_for_timeout(300)
     for _ in range(3):
@@ -294,6 +301,10 @@ async def account(t):
     body = await t.text()
     check('profile shows the phone ending', '89' in body and '+7' in body, body[:400])
     check('profile shows the service', 'Подтверждён через Сбер ID' in body, body[:400])
+    check('profile shows the baby as son and age', 'Малыш: сын, 8 мес' in body, body[:400])
+    await t.go('child')
+    check('editing shows the saved age', await t.pg.input_value('#kid-a-0') == '8', await t.pg.input_value('#kid-a-0'))
+    await t.pg.click('[data-act="child-cancel"]'); await t.pg.wait_for_timeout(200)
     await t.pg.click('[data-act="logout"]'); await t.pg.wait_for_timeout(200)
     s = await t.st()
     check('logout -> welcome, data kept', await t.hash() == '#welcome' and not s.get('signedIn') and s.get('onboarded'), [await t.hash(), s.get('signedIn'), s.get('onboarded')])
@@ -323,7 +334,7 @@ async def account(t):
 async def finish_profile(t):
     await t.pg.click('#city-list button'); await t.pg.wait_for_timeout(150)
     await t.pg.click('#district-list label >> nth=0'); await t.pg.click('[data-act="area-next"]'); await t.pg.wait_for_timeout(200)
-    await t.pg.select_option('#kid-m-0', months_ago(8)[0]); await t.pg.select_option('#kid-y-0', months_ago(8)[1])
+    await t.pg.select_option('#kid-a-0', '8')
     await t.pg.click('[data-act="child-next"]'); await t.pg.wait_for_timeout(200)
     await t.pg.click('[data-act="about-next"]'); await t.pg.wait_for_timeout(300)
 
@@ -355,7 +366,49 @@ async def relogin(t):
     check('phone account: explains to use the number', 'по номеру телефона' in toast, toast)
 
 
-SECTIONS = {'relogin': relogin, 'migration': migration, 'login': login, 'guards': guards, 'consent': consent, 'verify': verify,
+async def kept_interests(t):
+    print('interests kept')
+    # Owner, 16.12: interests chosen during sign-up were gone after entering the app.
+    await t.signup_phone('9123456789'); await t.consent(); await t.verify('sber')
+    await t.pg.click('#city-list button'); await t.pg.wait_for_timeout(150)
+    await t.pg.click('#district-list label >> nth=0'); await t.pg.click('[data-act="area-next"]'); await t.pg.wait_for_timeout(200)
+    await t.pg.select_option('#kid-a-0', '8'); await t.pg.click('[data-act="child-next"]'); await t.pg.wait_for_timeout(200)
+    for v in ['Книги', 'Слинг']:
+        await t.pg.click(f'#interests [data-act="interest"][data-v="{v}"]'); await t.pg.wait_for_timeout(80)
+    await t.pg.click('[data-act="interest-new"]'); await t.pg.fill('#own-int', 'Вязание'); await t.pg.click('[data-act="interest-add"]'); await t.pg.wait_for_timeout(150)
+    await t.pg.click('[data-act="time"][data-v="Утром"]')
+    await t.pg.click('[data-act="about-next"]'); await t.pg.wait_for_timeout(300)
+    want = ['Книги', 'Слинг', 'Вязание']
+    s = await t.st()
+    check('interests saved when sign-up ends', all(x in (s.get('interests') or []) for x in want), s.get('interests'))
+    for _ in range(4):
+        if await t.pg.locator('[data-act="intro-next"]').count(): await t.pg.click('[data-act="intro-next"]'); await t.pg.wait_for_timeout(150)
+    for h in ['home', 'moms', 'walks', 'chats', 'profile']:
+        await t.go(h)
+    s = await t.st()
+    check('interests still there after walking around the app', all(x in (s.get('interests') or []) for x in want), s.get('interests'))
+    body = await t.text()
+    check('profile lists the interests', all(x in body for x in want), body[:500])
+    await t.go('about')
+    on = await t.pg.evaluate("[...document.querySelectorAll('#interests .chip.on')].map(b => b.dataset.v)")
+    check('«О себе» shows them ticked', all(x in on for x in want), on)
+    # A tick in «О себе» is kept even if the mom leaves by the sidebar (wide screens) or Back instead of the save button.
+    await t.pg.click('#interests [data-act="interest"][data-v="Фото"]'); await t.pg.wait_for_timeout(100)
+    await t.pg.evaluate("location.hash = '#moms'"); await t.pg.wait_for_timeout(300)
+    s = await t.st()
+    check('an interest ticked in «О себе» stays after leaving without the button', 'Фото' in (s.get('interests') or []), s.get('interests'))
+    await t.go('about'); await t.pg.click('#interests [data-act="interest"][data-v="Фото"]'); await t.pg.wait_for_timeout(100)
+    await t.pg.click('[data-act="about-cancel"]'); await t.pg.wait_for_timeout(300)
+    s = await t.st()
+    check('«Отменить» still undoes the change', 'Фото' in (s.get('interests') or []), s.get('interests'))
+    await t.go('profile'); await t.pg.click('[data-act="logout"]'); await t.pg.wait_for_timeout(200)
+    await t.go('login'); await t.pg.fill('#phone', '9123456789'); await t.pg.click('[data-act="login-send"]'); await t.pg.wait_for_timeout(200)
+    await t.pg.fill('#sms', '1234'); await t.pg.click('[data-act="code-check"]'); await t.pg.wait_for_timeout(300)
+    s = await t.st()
+    check('interests still there after signing in again', s.get('signedIn') and all(x in (s.get('interests') or []) for x in want), [s.get('signedIn'), s.get('interests')])
+
+
+SECTIONS = {'interests': kept_interests, 'relogin': relogin, 'migration': migration, 'login': login, 'guards': guards, 'consent': consent, 'verify': verify,
             'refusals': refusals, 'gos-login': gos_login, 'child': child, 'account': account}
 
 

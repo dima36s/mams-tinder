@@ -19,7 +19,7 @@ async def main():
         await pg.click('#district-list label >> nth=0'); await pg.click('[data-act="set-vis"][data-v="hidden"]')
         print('1 area status pressed:', await pg.evaluate("document.querySelector('[data-v=hidden]').getAttribute('aria-pressed')"), '| district kept:', await pg.is_checked('#district-list input >> nth=0'))
         await pg.click('[data-act="area-next"]'); await pg.wait_for_timeout(100)
-        await pg.select_option('#kid-m-0', '4'); await pg.select_option('#kid-y-0', '2026'); await pg.click('[data-act="child-next"]')
+        await pg.select_option('#kid-a-0', '8'); await pg.click('[data-act="child-next"]')
         await pg.click('[data-act="about-next"]'); await pg.wait_for_timeout(300)
         print('2 intro open:', await pg.evaluate("document.querySelector('.sheet h2')?.textContent"), '| role', await pg.evaluate("document.querySelector('.sheet')?.getAttribute('role')"))
         for i in range(3): await pg.click('[data-act="intro-next"]'); await pg.wait_for_timeout(100)

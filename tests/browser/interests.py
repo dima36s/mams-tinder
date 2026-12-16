@@ -53,8 +53,8 @@ async def main():
         s = await st()
         check('own interest added and selected', 'Вязание спицами' in s['interests'], s['interests'])
         check('error cleared after a good add', await err() == '', await err())
-        chip = pg.locator('#interests [data-act="interest-remove"]', has_text='Вязание спицами')
-        check('own chip shows with a way to remove it', await chip.count() == 1 and 'Убрать' in (await chip.get_attribute('aria-label') or ''), await chip.count())
+        chip = pg.locator('#interests .chip.own', has_text='Вязание спицами')
+        check('own chip shows ticked, like the list', await chip.count() == 1 and await chip.get_attribute('aria-pressed') == 'true', await chip.count())
 
         await add('вязание  спицами')
         check('same text again explains', 'уже' in (await err()).lower(), await err())
@@ -71,10 +71,21 @@ async def main():
         body = await pg.inner_text('#view')
         check('says why the button is gone', 'пять своих интересов' in body, body[-300:])
 
-        await pg.click('#interests [data-act="interest-remove"][data-v="Плавание"]'); await pg.wait_for_timeout(150)
+        # Tapping an own interest unticks it like any other interest: it stays on screen and can be ticked again.
+        swim = '#interests .chip.own[data-v="Плавание"]'
+        await pg.click(swim); await pg.wait_for_timeout(150)
         s = await st()
-        check('removing an own interest drops it', 'Плавание' not in s['interests'], s['interests'])
-        check('add button returns below five', await pg.locator('[data-act="interest-new"]').count() == 1, 'missing')
+        check('tapping an own interest unticks it', 'Плавание' not in s['interests'], s['interests'])
+        check('unticked own interest stays on screen', await pg.locator(swim).count() == 1 and await pg.get_attribute(swim, 'aria-pressed') == 'false', await pg.locator(swim).count())
+        check('add button returns below five ticked', await pg.locator('[data-act="interest-new"]').count() == 1, 'missing')
+        await pg.click(swim); await pg.wait_for_timeout(150)
+        s = await st()
+        check('tapping it again ticks it back', 'Плавание' in s['interests'] and await pg.get_attribute(swim, 'aria-pressed') == 'true', s['interests'])
+        await pg.click(swim); await pg.wait_for_timeout(150)
+        await go('profile'); await go('about')
+        check('an unticked own interest is gone after leaving', await pg.locator(swim).count() == 0, await pg.locator(swim).count())
+        s = await st()
+        check('the other own interests stay', all(x in s['interests'] for x in ['Скандинавская ходьба', 'Настолки', 'Сад и огород']), s['interests'])
 
         # matching: same text, or the same meaning
         await pg.evaluate(f"(() => {{ const s = JSON.parse(localStorage.getItem('{KEY}')); s.interests = ['Скандинавская ходьба', 'Йога для мам']; localStorage.setItem('{KEY}', JSON.stringify(s)); }})()")
