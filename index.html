@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <!-- GitHub Pages cannot send security headers, so the policy lives here: scripts only from this site, no plug-ins, no form posts.
-       'unsafe-inline' is for style="" attributes in the prototype's templates; inline scripts and event handlers stay blocked. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+       'unsafe-inline' is for style="" attributes in the prototype's templates; inline scripts and event handlers stay blocked.
+       Fonts are served from this site too: nothing goes to a foreign server (the visitor's IP stays with us). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Прототип MommyFlow</title>
   <meta name="description" content="Кликабельный прототип приложения MommyFlow: мамы с малышами находят компанию для прогулок в своём районе.">
@@ -27,9 +28,8 @@
   <meta property="og:image:height" content="630">
   <meta property="og:locale" content="ru_RU">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&family=Unbounded:wght@600&display=swap">
+  <link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="fonts/inter-display-600.woff" as="font" type="font/woff" crossorigin>
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>

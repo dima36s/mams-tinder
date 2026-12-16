@@ -67,7 +67,9 @@ describe('prototype files', () => {
     expect(res.headers.get('content-type')).toContain('text/html');
     const csp = res.headers.get('content-security-policy') ?? '';
     expect(csp).toContain("script-src 'self';");
-    expect(csp).toContain("style-src 'self' https://fonts.googleapis.com;");
+    expect(csp).toContain("style-src 'self';");
+    expect(csp).toContain("font-src 'self';");
+    expect(csp).not.toContain('google');
     expect(csp).toContain("style-src-attr 'unsafe-inline';");
     expect(csp).not.toContain("style-src 'self' 'unsafe-inline'");
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
@@ -79,6 +81,13 @@ describe('prototype files', () => {
     expect((await get('/icons/logo.svg')).status).toBe(200);
     expect((await get('/icons/icon-192.png')).status).toBe(200);
     expect((await get('/css/styles.css')).headers.get('content-type')).toContain('text/css');
+  });
+
+  test('the self-hosted fonts are served', async () => {
+    const res = await get('/fonts/inter-400.woff');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('font/woff');
+    expect((await get('/fonts/inter-display-600.woff')).status).toBe(200);
   });
 
   test('district place files are served as JSON', async () => {
@@ -94,7 +103,8 @@ describe('prototype files', () => {
 
   for (const path of ['/.git/config', '/server/src/app.ts', '/js/../server/src/app.ts', '/js/%2e%2e/.git/config', '/js/..%2f.git/config', '/README.md', '/js/missing.js', '/css/',
     '/js/%252e%252e/.git/config', '/js\\..\\.git\\config', '/js/..%5c.git%5cconfig', '/js/places.js%00.html', '/icons/logo.brief.md', '/server/db/migrations/001_places.sql', '/.env',
-    '/data/places/README.md', '/data/places/../../.env', '/data/places/%2e%2e/%2e%2e/.env', '/data/places/a.json.bak', '/data/places/sub/a.json', '/data/places/A B.json']) {
+    '/data/places/README.md', '/data/places/../../.env', '/data/places/%2e%2e/%2e%2e/.env', '/data/places/a.json.bak', '/data/places/sub/a.json', '/data/places/A B.json',
+    '/fonts/OFL.txt', '/fonts/../.env', '/fonts/a.woff2.bak', '/fonts/sub/a.woff']) {
     test(`does not serve ${path}`, async () => {
       expect((await get(path)).status).toBe(404);
     });
