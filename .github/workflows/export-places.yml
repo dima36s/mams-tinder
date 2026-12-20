@@ -25,38 +25,39 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
 
       # The list goes through an environment variable, never into the script text, and is checked first.
+      # Case and extra spaces do not matter («Voronezh» = «voronezh»): the checked list goes on as LIST.
       - name: Проверить список
         env:
           TARGETS: ${{ inputs.targets }}
         run: |
-          if [[ ! "$TARGETS" =~ ^[a-z0-9/\ -]*$ ]]; then
-            echo "::error::Только латинские буквы, цифры, дефис, косая черта и пробелы, например: voronezh ekaterinburg/akademicheskiy"
+          list=$(printf '%s' "${TARGETS,,}" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')
+          if [[ ! "$list" =~ ^[a-z0-9/\ -]*$ ]]; then
+            echo "::error::Города латиницей через пробел, например: voronezh ekaterinburg/akademicheskiy"
             exit 1
           fi
+          echo "Выгружаем: ${list:-все города}"
+          echo "LIST=$list" >> "$GITHUB_ENV"
 
       # Each file is written as soon as its district is done, so a stop part-way still keeps what was exported.
       - name: Выгрузить из OpenStreetMap
         working-directory: server
         timeout-minutes: 300
         continue-on-error: true
-        env:
-          TARGETS: ${{ inputs.targets }}
         run: |
-          # word splitting of TARGETS is intended: one argument per city or district
-          bun scripts/osm-places.ts $TARGETS
+          # word splitting of LIST is intended: one argument per city or district
+          bun scripts/osm-places.ts $LIST
 
       - name: Открыть и влить PR с файлами
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGETS: ${{ inputs.targets }}
           RUN: ${{ github.run_id }}
         run: |
           git config user.name "github-actions[bot]"
@@ -65,10 +66,10 @@ jobs:
           if git diff --cached --quiet; then echo "Новых файлов нет"; exit 0; fi
           branch="places-data-$RUN"
           git switch -c "$branch"
-          git commit -q -m "Места, улицы и дома районов из OpenStreetMap: ${TARGETS:-все города}"
+          git commit -q -m "Места, улицы и дома районов из OpenStreetMap: ${LIST:-все города}"
           git push -q origin "$branch"
           count=$(git diff --name-only HEAD~1 -- data/places | wc -l)
-          body="Выгрузка из OpenStreetMap (запуск $RUN): ${TARGETS:-все города}. Файлов: $count. Данные © участники OpenStreetMap, ODbL."
-          gh pr create --base main --head "$branch" --title "Места районов из OpenStreetMap: ${TARGETS:-все города}" --body "$body" \
+          body="Выгрузка из OpenStreetMap (запуск $RUN): ${LIST:-все города}. Файлов: $count. Данные © участники OpenStreetMap, ODbL."
+          gh pr create --base main --head "$branch" --title "Места районов из OpenStreetMap: ${LIST:-все города}" --body "$body" \
             && gh pr merge "$branch" --merge --delete-branch \
             || echo "::warning::Ветка $branch отправлена, но PR не открылся или не влился — откройте его вручную"
