@@ -5,10 +5,11 @@
 // Данные OpenStreetMap — под лицензией ODbL: где они есть, под списком районов стоит «© участники OpenStreetMap».
 // В работе приложения OpenStreetMap не вызывается.
 
+import { askOverpass } from './overpass-servers'; // серверы зашиты в коде: аргументы их не меняют
+
 type Element = { type: string; tags?: Record<string, string> };
 type Overpass = { elements: Element[] };
 
-export const OVERPASS_URL = 'https://overpass-api.de/api/interpreter'; // адрес зашит: аргументы его не меняют
 const KINDS = new Set(['suburb', 'quarter', 'neighbourhood']);
 const MAX_NAME = 80;
 const key = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
@@ -50,21 +51,9 @@ export function placeNames(data: Overpass, known: string[] = []): string[] {
 }
 
 // Запрос с ограничением времени и размера ответа: зависший или огромный ответ не повесит скрипт.
+// Не ответил один сервер Overpass — спрашиваем следующий (scripts/overpass-servers.ts).
 export async function fetchOverpass(city: string, { fetch: get = fetch, timeoutMs = 90_000, maxBytes = 10 * 1024 * 1024 } = {}): Promise<Overpass> {
-  const res = await get(OVERPASS_URL, { method: 'POST', body: new URLSearchParams({ data: overpassQuery(city) }), signal: AbortSignal.timeout(timeoutMs), redirect: 'error' });
-  if (!res.ok) throw new Error(`Overpass ответил ${res.status}`);
-  if (Number(res.headers.get('content-length') ?? 0) > maxBytes) throw new Error('Ответ Overpass слишком большой');
-  const reader = res.body?.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  while (reader) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > maxBytes) { await reader.cancel(); throw new Error('Ответ Overpass слишком большой'); }
-    chunks.push(value);
-  }
-  return parseOverpass(new TextDecoder().decode(Buffer.concat(chunks)));
+  return askOverpass(overpassQuery(city), parseOverpass, { fetch: get, timeoutMs, maxBytes });
 }
 
 if (import.meta.main) {

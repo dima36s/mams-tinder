@@ -167,3 +167,60 @@ test('features are asked for inside the boundary area', () => {
   expect(q).toContain('rel(id:123)');
   expect(q).toContain('addr:housenumber');
 });
+
+// overpass-api.de refuses GitHub runners (Azure) and does not allow commercial use, so the export asks other public
+// instances from a fixed list, and keeps using the first one that answered.
+import { OVERPASS_URLS, postOverpass, resetOverpassServer } from '../scripts/osm-places/overpass';
+
+const ok = () => new Response('{"elements": []}');
+const refused = () => { throw new TypeError('Unable to connect. ECONNREFUSED'); };
+const noWait = { wait: async () => {} };
+
+test('the export asks only the fixed public servers, not overpass-api.de', () => {
+  expect(OVERPASS_URLS).toEqual(['https://maps.vk.com/osm/tools/overpass/api/interpreter', 'https://overpass.private.coffee/api/interpreter']);
+});
+
+test('a refused server is skipped and the next one answers', async () => {
+  resetOverpassServer();
+  const asked: string[] = [];
+  const fake = async (u: string | URL | Request) => { asked.push(String(u)); return asked.length === 1 ? refused() : ok(); };
+  const data = await postOverpass('[out:json];', { fetch: fake as typeof fetch, ...noWait });
+  expect(data.elements).toEqual([]);
+  expect(asked).toEqual([...OVERPASS_URLS]);
+});
+
+test('after a fallback the next query goes straight to the server that answered', async () => {
+  resetOverpassServer();
+  const asked: string[] = [];
+  const fake = async (u: string | URL | Request) => { asked.push(String(u)); return String(u) === OVERPASS_URLS[0] ? refused() : ok(); };
+  await postOverpass('[out:json];', { fetch: fake as typeof fetch, ...noWait });
+  asked.length = 0;
+  await postOverpass('[out:json];', { fetch: fake as typeof fetch, ...noWait });
+  expect(asked).toEqual([OVERPASS_URLS[1]]);
+});
+
+test('a busy server is retried, then the next one is asked', async () => {
+  resetOverpassServer();
+  const asked: string[] = [];
+  const fake = async (u: string | URL | Request) => { asked.push(String(u)); return String(u) === OVERPASS_URLS[0] ? new Response('busy', { status: 429 }) : ok(); };
+  await postOverpass('[out:json];', { fetch: fake as typeof fetch, retries: 2, ...noWait });
+  expect(asked).toEqual([OVERPASS_URLS[0], OVERPASS_URLS[0], OVERPASS_URLS[0], OVERPASS_URLS[1]]);
+});
+
+test('an answer that is not JSON moves on to the next server', async () => {
+  resetOverpassServer();
+  const fake = async (u: string | URL | Request) => String(u) === OVERPASS_URLS[0] ? new Response('<html>error</html>') : ok();
+  expect((await postOverpass('[out:json];', { fetch: fake as typeof fetch, ...noWait })).elements).toEqual([]);
+});
+
+test('when every server fails, the error names each of them', async () => {
+  resetOverpassServer();
+  const fake = async (u: string | URL | Request) => String(u) === OVERPASS_URLS[0] ? refused() : new Response('down', { status: 502 });
+  await expect(postOverpass('[out:json];', { fetch: fake as typeof fetch, ...noWait })).rejects.toThrow(/maps\.vk\.com.*ECONNREFUSED.*private\.coffee.*502/s);
+});
+
+test('a refused query shows what the server said, so the log explains it', async () => {
+  resetOverpassServer();
+  const fake = async () => new Response('<html><body><p><strong style="color:#FF0000">Error</strong>: line 3: parse error: Unknown type "wey"</p></body></html>', { status: 400 });
+  await expect(postOverpass('[out:json];', { fetch: fake as typeof fetch, ...noWait })).rejects.toThrow(/ответил 400: Error: line 3: parse error: Unknown type "wey"/);
+});

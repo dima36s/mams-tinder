@@ -1,5 +1,6 @@
 // Запросы к Overpass для выгрузки мест района. Названия попадают внутрь запроса, поэтому проверяются.
-import { OVERPASS_URL } from '../osm-districts';
+import { askOverpass } from '../overpass-servers';
+export { OVERPASS_URLS, resetOverpassServer } from '../overpass-servers';
 
 export type Target = { kind: 'district' | 'city'; name: string; lat: number; lon: number };
 type Rel = { type: string; id: number; tags?: Record<string, string> };
@@ -49,28 +50,13 @@ export function featuresQuery(relId: number): string {
     `rel(id:${relId});out geom;`;
 }
 
-// A request with a time and size limit, so a stuck or huge answer cannot hang the export. Busy server → wait and retry.
-export async function postOverpass(query: string, { fetch: get = fetch, timeoutMs = 360_000, maxBytes = 400 * 1024 * 1024, retries = 3, wait = (ms: number) => Bun.sleep(ms) } = {}) {
-  for (let attempt = 0; ; attempt++) {
-    const res = await get(OVERPASS_URL, {
-      method: 'POST', body: new URLSearchParams({ data: query }), signal: AbortSignal.timeout(timeoutMs), redirect: 'error',
-      headers: { 'User-Agent': 'MommyFlow places export (github.com/dima36s/mams-tinder)' }
-    });
-    if ((res.status === 429 || res.status === 503 || res.status === 504) && attempt < retries) { await wait(20_000 * (attempt + 1)); continue; }
-    if (!res.ok) throw new Error(`Overpass ответил ${res.status}`);
-    const reader = res.body?.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    while (reader) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxBytes) { await reader.cancel(); throw new Error('Ответ Overpass слишком большой'); }
-      chunks.push(value);
-    }
+// A request with a time and size limit, so a stuck or huge answer cannot hang the export. A busy server is retried;
+// a server that is down or answers nonsense is skipped for the next one in the fixed list.
+export async function postOverpass(query: string, opts: Parameters<typeof askOverpass>[2] = {}) {
+  return askOverpass(query, text => {
     let data: unknown;
-    try { data = JSON.parse(new TextDecoder().decode(Buffer.concat(chunks))); } catch { throw new Error('Overpass ответил не JSON'); }
-    if (!data || !Array.isArray((data as { elements?: unknown }).elements)) throw new Error('В ответе Overpass нет списка elements');
+    try { data = JSON.parse(text); } catch { throw new Error('ответил не JSON'); }
+    if (!data || !Array.isArray((data as { elements?: unknown }).elements)) throw new Error('в ответе нет списка elements');
     return data as { elements: unknown[]; remark?: string };
-  }
+  }, opts);
 }

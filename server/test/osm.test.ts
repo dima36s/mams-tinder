@@ -58,9 +58,9 @@ test('a slow answer is cut by the timeout', async () => {
   expect(Date.now() - started).toBeLessThan(2000);
 });
 
-test('the request always goes to the fixed Overpass address', async () => {
-  let url = '';
-  const spy = async (u: string | URL | Request) => { url = String(u); return new Response('{"elements": []}'); };
+test('the request goes only to the fixed Overpass servers', async () => {
+  const urls: string[] = [];
+  const spy = async (u: string | URL | Request) => { urls.push(String(u)); return urls.length === 1 ? new Response('down', { status: 502 }) : new Response('{"elements": []}'); };
   await fetchOverpass('Воронеж', { fetch: spy as typeof fetch });
-  expect(url).toBe('https://overpass-api.de/api/interpreter');
+  expect(urls).toEqual(['https://maps.vk.com/osm/tools/overpass/api/interpreter', 'https://overpass.private.coffee/api/interpreter']);
 });
