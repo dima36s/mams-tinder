@@ -9,6 +9,8 @@ import { authRoutes, COOKIE, currentUser } from './auth';
 import { verifyRoutes } from './verify';
 import { profileRoutes } from './profile';
 import { nearbyRoutes, tell } from './nearby';
+import { walkRoutes } from './walks';
+import { placeRoutes } from './own-places';
 import { Live, type LiveData } from './live';
 import type { Server } from 'bun';
 
@@ -81,7 +83,7 @@ const randomSecret = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32)
 export function createApp({ sql, siteDir = SITE_DIR, cfg = {}, routes: extra = [] }: { sql: SQL; siteDir?: string; cfg?: Partial<Config>; routes?: RouteDef[] }) {
   const config: Config = { dev: false, secret: randomSecret(), now: () => new Date(), ...cfg, sms: cfg.sms ?? (cfg.dev ? devSms : noSms) };
   const limits = new Limits(config.now);
-  const routes = [...baseRoutes, ...authRoutes, ...verifyRoutes, ...profileRoutes, ...nearbyRoutes, ...extra].map(compile);
+  const routes = [...baseRoutes, ...authRoutes, ...verifyRoutes, ...profileRoutes, ...nearbyRoutes, ...walkRoutes, ...placeRoutes, ...extra].map(compile);
   const live = new Live();
 
   async function api(req: Request, url: URL, ip: string): Promise<Response> {
