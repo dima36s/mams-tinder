@@ -2,33 +2,44 @@
 //
 // Not overpass-api.de: since October 2025 it refuses Azure and AWS addresses, and GitHub runners are on Azure
 // (the first export run on 20.12.2026 got ECONNREFUSED); its rules also keep apps and commercial use off it.
-// Both servers below are public instances listed on wiki.openstreetmap.org/wiki/Overpass_API without request limits:
+// The public fallbacks below are instances listed on wiki.openstreetmap.org/wiki/Overpass_API without request limits:
 // VK Maps (Russia) first, Private.coffee if VK does not answer. Private.coffee asks large users to write to them first.
 export const OVERPASS_URLS = [
   'https://maps.vk.com/osm/tools/overpass/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
 ] as const;
 
+// NextGIS (owner's choice, 21.12.2026): free, no request limits, needs a personal key from my.nextgis.com
+// («Программы и сервисы» → Overpass API → «Создать API-ключ»). The key comes only from the NEXTGIS_OVERPASS_KEY secret,
+// sits in the path, and never goes into the log: errors name hosts only.
+const NEXTGIS = (key: string) => `https://overpass.nextgis.com/${key}/api/interpreter`;
+const KEY_SHAPE = /^[A-Za-z0-9_-]{8,128}$/;
+
 const UA = 'MommyFlow places export (github.com/dima36s/mams-tinder)';
 
 // The server that answered last is asked first next time, so one dead server costs one failed request, not one per query.
-let preferred = 0;
-export const resetOverpassServer = () => { preferred = 0; };
+let preferred = '';
+export const resetOverpassServer = () => { preferred = ''; };
 
-type Ask = { fetch?: typeof fetch; timeoutMs?: number; maxBytes?: number; retries?: number; wait?: (ms: number) => Promise<unknown> };
+const serversFor = (key: string) => {
+  if (key && !KEY_SHAPE.test(key)) throw new Error('Ключ NEXTGIS_OVERPASS_KEY неправильного вида: проверьте, что в секрет вставлен только ключ, без ссылки и пробелов');
+  const list: string[] = key ? [NEXTGIS(key), ...OVERPASS_URLS] : [...OVERPASS_URLS];
+  const i = list.indexOf(preferred);
+  return i > 0 ? [list[i], ...list.filter((_, j) => j !== i)] : list;
+};
+
+type Ask = { fetch?: typeof fetch; key?: string; timeoutMs?: number; maxBytes?: number; retries?: number; wait?: (ms: number) => Promise<unknown> };
 
 // Sends the query to one server after another until one gives an answer that `parse` accepts.
 // Each request has a time and size limit; a busy server (429, 503, 504) is retried after a pause before moving on.
 export async function askOverpass<T>(query: string, parse: (text: string) => T,
-  { fetch: get = fetch, timeoutMs = 360_000, maxBytes = 400 * 1024 * 1024, retries = 3, wait = (ms: number) => Bun.sleep(ms) }: Ask = {}): Promise<T> {
-  const order = OVERPASS_URLS.map((_, i) => (preferred + i) % OVERPASS_URLS.length);
+  { fetch: get = fetch, key = process.env.NEXTGIS_OVERPASS_KEY ?? '', timeoutMs = 360_000, maxBytes = 400 * 1024 * 1024, retries = 3, wait = (ms: number) => Bun.sleep(ms) }: Ask = {}): Promise<T> {
   const failed: string[] = [];
-  for (const i of order) {
-    const url = OVERPASS_URLS[i];
+  for (const url of serversFor(key.trim())) {
     try {
       const text = await askOne(url, query, get, timeoutMs, maxBytes, retries, wait);
       const data = parse(text);
-      preferred = i;
+      preferred = url;
       return data;
     } catch (e) {
       if (e instanceof TooBig) throw e; // a huge answer would be huge on any server
@@ -65,6 +76,11 @@ async function askOne(url: string, query: string, get: typeof fetch, timeoutMs: 
 
 // Overpass explains a refused query in a short HTML page: its text, without tags, up to 200 characters, goes into the log.
 async function reason(res: Response) {
-  const text = (await res.text().catch(() => '')).slice(0, 4000).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').replace(/ ([:;,.])/g, '$1').trim();
+  return snippet(await res.text().catch(() => ''));
+}
+
+// The first 200 characters of an answer as plain text (tags out), for the log: «: …», or nothing for an empty answer.
+export function snippet(body: string) {
+  const text = body.slice(0, 4000).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').replace(/ ([:;,.!?])/g, '$1').trim();
   return text ? `: ${text.slice(0, 200)}` : '';
 }

@@ -50,7 +50,11 @@ jobs:
         working-directory: server
         timeout-minutes: 300
         continue-on-error: true
+        env:
+          # NextGIS Overpass key (repository secret). Empty: only the public servers are asked. GitHub masks it in the log.
+          NEXTGIS_OVERPASS_KEY: ${{ secrets.NEXTGIS_OVERPASS_KEY }}
         run: |
+          if [ -n "$NEXTGIS_OVERPASS_KEY" ]; then echo "Сервер NextGIS: ключ есть"; else echo "::warning::Секрета NEXTGIS_OVERPASS_KEY нет: спрашиваем только общие серверы"; fi
           # word splitting of LIST is intended: one argument per city or district
           bun scripts/osm-places.ts $LIST
 

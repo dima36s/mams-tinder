@@ -224,3 +224,48 @@ test('a refused query shows what the server said, so the log explains it', async
   const fake = async () => new Response('<html><body><p><strong style="color:#FF0000">Error</strong>: line 3: parse error: Unknown type "wey"</p></body></html>', { status: 400 });
   await expect(postOverpass('[out:json];', { fetch: fake as typeof fetch, ...noWait })).rejects.toThrow(/ответил 400: Error: line 3: parse error: Unknown type "wey"/);
 });
+
+// NextGIS (owner's choice, 21.12): with a key in NEXTGIS_OVERPASS_KEY it is asked first, the public servers stay as a fallback.
+const KEY = 'Ab12cd34Ef56gh78';
+const NEXTGIS = `https://overpass.nextgis.com/${KEY}/api/interpreter`;
+
+test('with a NextGIS key, NextGIS is asked first', async () => {
+  resetOverpassServer();
+  const asked: string[] = [];
+  const fake = async (u: string | URL | Request) => { asked.push(String(u)); return ok(); };
+  await postOverpass('[out:json];', { fetch: fake as typeof fetch, key: KEY, ...noWait });
+  expect(asked).toEqual([NEXTGIS]);
+});
+
+test('without a key only the public servers are asked', async () => {
+  resetOverpassServer();
+  const asked: string[] = [];
+  const fake = async (u: string | URL | Request) => { asked.push(String(u)); return ok(); };
+  await postOverpass('[out:json];', { fetch: fake as typeof fetch, key: '', ...noWait });
+  expect(asked).toEqual([OVERPASS_URLS[0]]);
+});
+
+test('a NextGIS failure falls back to the public servers and never prints the key', async () => {
+  resetOverpassServer();
+  const fake = async (u: string | URL | Request) => String(u) === NEXTGIS ? new Response('Unauthorized', { status: 401 }) : refused();
+  const err = await postOverpass('[out:json];', { fetch: fake as typeof fetch, key: KEY, ...noWait }).catch(e => e as Error);
+  expect(err.message).toMatch(/overpass\.nextgis\.com: ответил 401.*maps\.vk\.com.*private\.coffee/s);
+  expect(err.message).not.toContain(KEY);
+});
+
+test('a key of the wrong shape is refused before any request, without printing it', async () => {
+  resetOverpassServer();
+  let asked = 0;
+  const fake = async () => { asked++; return ok(); };
+  const bad = 'abc/../x?y=1';
+  const err = await postOverpass('[out:json];', { fetch: fake as typeof fetch, key: bad, ...noWait }).catch(e => e as Error);
+  expect(err.message).toContain('NEXTGIS_OVERPASS_KEY');
+  expect(err.message).not.toContain(bad);
+  expect(asked).toBe(0);
+});
+
+test('an answer that is not JSON shows its first words in the log', async () => {
+  resetOverpassServer();
+  const fake = async () => new Response('<html><title>Making sure you are not a bot!</title></html>');
+  await expect(postOverpass('[out:json];', { fetch: fake as typeof fetch, key: '', ...noWait })).rejects.toThrow(/ответил не JSON: Making sure you are not a bot!/);
+});
