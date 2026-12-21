@@ -123,6 +123,7 @@ export const walkRoutes: RouteDef[] = [
         values (${me.id}, ${scheme}, ${new Date(t)}, ${title}, ${zone}, ${placeName}, ${pin?.x ?? null}, ${pin?.y ?? null}, ${street}, ${house}, ${detail}, ${b.age as string}, ${b.indoor === true}, ${now})
         returning *`;
       await tx`insert into walk_going (walk, mom, joined_at) values (${rows[0].id}, ${me.id}, ${now})`;
+      await tx`insert into chats (kind, walk, created_at) values ('walk', ${rows[0].id}, ${now})`; // the walk's chat, for the host and those who sign up
       return rows;
     });
     await tellWalks(ctx, me);

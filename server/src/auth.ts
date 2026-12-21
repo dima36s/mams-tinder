@@ -97,6 +97,8 @@ export const signedOut = (ctx: Ctx, body: unknown = { ok: true }) => json(body, 
 export async function cleanup(sql: SQL, now: Date) {
   await sql`delete from users where verified_at is null and created_at < ${new Date(now.getTime() - 30 * DAY)}`;
   await sql`delete from login_codes where created_at < ${new Date(now.getTime() - DAY)}`;
+  // A walk and its chat are kept a week after the walk, then deleted.
+  await sql`delete from walks where starts_at < ${new Date(now.getTime() - 7 * DAY)}`;
 }
 
 export const authRoutes: RouteDef[] = [
