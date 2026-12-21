@@ -56,7 +56,8 @@ globalThis.MR_GEO = (() => {
     return { k: raw.k, places, streets, houses, shape };
   };
   // A street's name without case, «ё» and the word «улица» (the usual type, often left out); other types stay.
-  const streetKey = n => n.toLowerCase().replace(/ё/g, 'е').replace(/(^|\s)(улица|ул\.?)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+  // Одна улица — один ключ; правило общее с сервером (js/rules.js).
+  const { streetKey, houseKey } = globalThis.MR_RULES;
   // House numbers in natural order: 1, 1А, 2, 10.
   const byHouse = (a, b) => (parseInt(a.n, 10) - parseInt(b.n, 10)) || a.n.localeCompare(b.n, 'ru');
 
@@ -140,7 +141,6 @@ globalThis.MR_GEO = (() => {
   };
 
   // ---------- Address: street, then house, only values from the district's data ----------
-  const houseKey = h => String(h).toLowerCase().replace(/ё/g, 'е').replace(/корпус/g, 'к').replace(/строение/g, 'с').replace(/[\s.]/g, '');
   // Streets that have houses, for what is typed. «Шаманова 22» also offers the houses that start with 22 on that street.
   const addrStreets = (file, q, max = 8) => {
     if (!file || !file.houses.size) return [];

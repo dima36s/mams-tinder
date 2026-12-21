@@ -16,8 +16,8 @@ globalThis.MR_RULES = (() => {
   // Свои интересы: до пяти, до 50 символов, без ссылок и номеров телефонов (их увидят другие мамы).
   const OWN_MAX = 5, OWN_LEN = 50;
   const ABOUT_LEN = 300;
-  // Уточнение места встречи: ориентир до 60 символов.
-  const DETAIL_LEN = 60;
+  // Уточнение места встречи: ориентир до 60 символов. Название прогулки — до 60. Своё место района — до 40, у мамы до трёх.
+  const DETAIL_LEN = 60, TITLE_LEN = 60, PLACE_LEN = 40, PLACES_MAX = 3;
 
   // Мобильный номер России: 10 цифр после +7, первая — 9.
   const normPhone = v => { let d = String(v || '').replace(/\D/g, ''); if (d.length === 11 && /^[78]/.test(d)) d = d.slice(1); return d; };
@@ -32,6 +32,10 @@ globalThis.MR_RULES = (() => {
   const detailBad = t => !!t && (unsafeText(t) || PLACE_ADDR.test(t));
   // Сообщение в чате, похожее на адрес: квартира, подъезд, этаж, домофон, «дом 5».
   const ADDRESS = /(кв\.|квартир|подъезд|этаж|домофон|\bдом\s*\d)/i;
+
+  // Улица и дом из адресов района: одна улица пишется по-разному («улица Ломоносова», «Ломоносова»), дом — «22 корпус 1» = «22к1».
+  const streetKey = n => String(n).toLowerCase().replace(/ё/g, 'е').replace(/(^|\s)(улица|ул\.?)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+  const houseKey = h => String(h).toLowerCase().replace(/ё/g, 'е').replace(/корпус/g, 'к').replace(/строение/g, 'с').replace(/[\s.]/g, '');
 
   // Падежи женского имени для фраз «Позвать Аню», «с Аней», «к Ане», «у Ани». Имя приходит из подтверждения.
   // -ия: Мария → Марии, Марии, Марию, Марией; -я: Аня → Ани, Ане, Аню, Аней; -а: Анна → Анны, Ольга → Ольги, Маша → Машей;
@@ -50,6 +54,6 @@ globalThis.MR_RULES = (() => {
     return same;
   };
 
-  return { AGES, ageMonths, rangeOf, INTERESTS, TIMES, REPORT_REASONS, WALK_MIN, WALK_MAX, NOTE_LEN, OWN_MAX, OWN_LEN, ABOUT_LEN, DETAIL_LEN, normPhone, validPhone,
+  return { AGES, ageMonths, rangeOf, INTERESTS, TIMES, REPORT_REASONS, WALK_MIN, WALK_MAX, NOTE_LEN, OWN_MAX, OWN_LEN, ABOUT_LEN, DETAIL_LEN, TITLE_LEN, PLACE_LEN, PLACES_MAX, streetKey, houseKey, normPhone, validPhone,
     ikey, UNSAFE, unsafeText, PLACE_ADDR, detailBad, ADDRESS, cases };
 })();

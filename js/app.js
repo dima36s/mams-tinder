@@ -48,14 +48,15 @@
   // «Место встречи»: место района (zone) или точка на схеме (pin), плюс короткое уточнение. o — прогулка, черновик или выбор.
   // A meeting place is a place of the district (zone), an address (addr: street + house) or a point (pin).
   // full = false: the street without the house number — what moms see before they sign up for a walk.
-  const placeName = (o, full = true) => o.zone ? zoneById(o.zone).name : o.addr ? (full ? `${o.addr.s}, ${o.addr.n}` : o.addr.s) : o.pin ? 'Точка на карте' : '';
+  // A place of another district comes by its name (o.place); a point of another mom stays hidden until she signs up (o.hasPin).
+  const placeName = (o, full = true) => o.zone ? zoneById(o.zone).name : o.place ? o.place : o.addr ? (full && o.addr.n ? `${o.addr.s}, ${o.addr.n}` : o.addr.s) : o.pin || o.hasPin ? 'Точка на карте' : '';
   const placeLabel = (o, full = true) => placeName(o, full) + (o.detail ? ' · ' + o.detail : '');
   // Places you can pick in a list: points (a yard) are not places of the map, so they are not listed.
   const listZones = () => allZones().filter(z => z.kind !== 'point').sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   // The second line of a place in the list: its type when the name doesn't already say it, who named it, who walks there now.
   const placeKind = z => {
     const kind = z.kind && !ikey(z.name).startsWith(ikey(z.kind)) ? z.kind : '';
-    const who = z.by === 'me' ? 'добавили вы' : z.by ? `назвала ${(momById(z.by) || {}).name || 'мама района'}` : '';
+    const who = z.by === 'me' ? 'добавили вы' : z.by ? `назвала ${(momById(z.by) || {}).name || z.byName || 'мама района'}` : '';
     const n = D.walkingNow.filter(w => !S.blocked.includes(w.mom) && momById(w.mom) && walkZone(w) === z.id).length;
     const live = n ? `сейчас ${plural(n, ['гуляет', 'гуляют', 'гуляют'])} ${n} ${plural(n, ['мама', 'мамы', 'мам'])}` : '';
     const s = [kind, who, live].filter(Boolean).join(' · ');
@@ -269,19 +270,36 @@
     return { mom: x.mom, zone, ago: x.ago, left: x.left, note: x.note || '' };
   };
   const walkingFrom = mine => mine ? { zone: mine.zone, pin: mine.pin, detail: mine.detail || '', note: mine.note || '', until: mine.until } : null;
+  // A walk from the server: its day and time in this phone's calendar, «me» for my own id.
+  const dayOff = d => { const t = now(); return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(t.getFullYear(), t.getMonth(), t.getDate())) / 86400000); };
+  const walkFrom = x => {
+    // A house or point is drawn only on the organiser's own scheme: on another district's scheme it would land in the wrong spot.
+    const at = new Date(x.at), me = id => id === S.meId ? 'me' : id, here = !!G && x.scheme === G.id;
+    return { id: x.id, day: dayOff(at), time: hhmm(at), title: x.title, zone: knownZone(x.zone) ? x.zone : null, place: knownZone(x.zone) ? '' : x.place || '',
+      pin: here ? x.pin || null : null, hasPin: !!(x.pin || x.area), addr: x.addr ? (here ? x.addr : { s: x.addr.s, n: x.addr.n }) : null, detail: x.detail || '', host: me(x.host), age: x.age,
+      going: (x.going || []).map(me), indoor: !!x.indoor };
+  };
+  const placeFrom = x => ({ id: x.id, name: x.name, x: x.x, y: x.y, by: x.mine ? 'me' : x.by, byName: x.byName || '', dist: placeKey() });
+  // When a walk starts: the chosen day from today, at the chosen time, in this phone's time zone.
+  const walkAt = (day, time) => { const [h, m] = time.split(':').map(Number), d = now(); d.setDate(d.getDate() + day); d.setHours(h, m, 0, 0); return d.toISOString(); };
   let nearbyJob = null, blockedNames = {};
   const syncNearby = () => {
     if (!API.on || !S.onboarded) return Promise.resolve(false);
     nearbyJob ??= (async () => {
       try {
-        const [m, w, b] = await Promise.all([api('GET', 'moms'), api('GET', 'walking'), api('GET', 'blocks')]);
+        const [m, w, b, wk, pl] = await Promise.all([api('GET', 'moms'), api('GET', 'walking'), api('GET', 'blocks'), api('GET', 'walks'), api('GET', 'places')]);
         const areas = [];
         D.zones = D.zones.filter(z => !z.area);
         D.moms = m.moms.map(momFrom);
         D.walkingNow = w.walking.map(x => walkerFrom(x, areas)).filter(x => momById(x.mom));
         D.zones = D.zones.concat(areas);
         S.blocked = b.blocked.map(x => x.id); blockedNames = Object.fromEntries(b.blocked.map(x => [x.id, x.name]));
-        S.walking = walkingFrom(w.mine); save();
+        S.walking = walkingFrom(w.mine);
+        S.places = pl.places.map(placeFrom); // before the walks: a walk at an own place needs it known
+        const walks = wk.walks.map(walkFrom).filter(x => x.day >= 0);
+        D.walks = walks.filter(x => x.host !== 'me'); S.myWalks = walks.filter(x => x.host === 'me');
+        S.going = walks.filter(x => x.going.includes('me')).map(x => x.id);
+        save();
         return true;
       } catch (e) { if (e.status === 401) { liveClose(); signedOutLocal(); go('welcome'); } return false; }
       finally { nearbyJob = null; }
@@ -290,7 +308,7 @@
   };
   // Live updates: the server only says what changed; the app asks again, and the server checks who may see what.
   let ws = null, wsTry = 0, wsWait = null, liveTimer = null;
-  const LIVE_SCREENS = ['home', 'moms'];
+  const LIVE_SCREENS = ['home', 'moms', 'walks'];
   const onLive = () => {
     clearTimeout(liveTimer);
     liveTimer = setTimeout(async () => {
@@ -562,7 +580,7 @@
     }).join('');
   };
   const ownPlaces = () => S.places.filter(p => p.by === 'me');
-  const PLACES_MAX = 3, PLACE_LEN = 40;
+  const { PLACES_MAX, PLACE_LEN } = R;
   const addPlaceBtn = back => ownPlaces().length < PLACES_MAX
     ? `<button class="chip add" data-act="place-new" data-back="${back}" aria-haspopup="dialog">+ Своё место</button>`
     : '<p class="hint">Вы добавили три своих места — это максимум. Удалить место можно в его карточке на схеме.</p>';
@@ -570,17 +588,17 @@
   // A walk at a point: the point itself is shown only to those who signed up (and the host); others see the detail.
   const walkItem = (w, preview) => {
     const mine = w.host === 'me', going = S.going.includes(w.id) || mine;
-    const people = (w.going || []).filter(id => id !== 'me').map(momById).filter(Boolean);
-    const n = people.length + (going ? 1 : 0);
+    const others = (w.going || []).filter(id => id !== 'me'), people = others.map(momById).filter(Boolean);
+    const n = others.length + (going ? 1 : 0);
     const action = mine ? '<span class="small muted">Вы организатор</span>'
       : going ? `<button class="btn sm ghost" data-act="go-walk" data-id="${w.id}">Отменить запись</button>`
         : `<button class="btn sm" data-act="go-walk" data-id="${w.id}">Записаться</button>`;
     const point = w.addr ? (preview ? '<p class="small muted">Номер дома увидят только записавшиеся.</p>'
-        : going ? `<button class="back pin-link" data-act="walk-pin" data-id="${w.id}" aria-haspopup="dialog">${I.near}Показать на карте</button>`
+        : going ? (w.addr.x != null ? `<button class="back pin-link" data-act="walk-pin" data-id="${w.id}" aria-haspopup="dialog">${I.near}Показать на карте</button>` : '')
           : '<p class="small muted">Номер дома откроется после записи.</p>')
-      : !w.pin || w.zone ? ''
+      : !(w.pin || w.hasPin) || w.zone ? ''
       : preview ? '<p class="small muted">Точку увидят только записавшиеся.</p>'
-        : going ? `<button class="back pin-link" data-act="walk-pin" data-id="${w.id}" aria-haspopup="dialog">${I.near}Показать точку</button>`
+        : going ? (w.pin ? `<button class="back pin-link" data-act="walk-pin" data-id="${w.id}" aria-haspopup="dialog">${I.near}Показать точку</button>` : '<p class="small muted">Точка отмечена на схеме другого района.</p>')
           : '<p class="small muted">Точное место откроется после записи.</p>';
     return `<div class="walk">
       <time>${esc(w.time)}</time>
@@ -1155,7 +1173,7 @@
     const d = S.walkDraft;
     return `<div class="scr form has-bar preview"><div class="with-rail"><div class="rail-main">
       <div class="head"><div><h1>Новая прогулка</h1><p>Мамы рядом с детьми выбранного возраста получат приглашение.</p></div></div>
-      <div class="field"><label for="nw-title">Название <span class="opt">(необязательно)</span></label><input id="nw-title" class="input" data-draft="title" placeholder="Например, круг вокруг пруда" value="${esc(d.title)}" autocomplete="off"></div>
+      <div class="field"><label for="nw-title">Название <span class="opt">(необязательно)</span></label><input id="nw-title" class="input" data-draft="title" maxlength="${R.TITLE_LEN}" placeholder="Например, круг вокруг пруда" value="${esc(d.title)}" autocomplete="off"></div>
       ${chipGroup('nw-day', 'Когда', [0, 1, 2, 3].map(x => [String(x), dayLabel(x, true)]), v => d.day === v, 'wd-day', true)}
       <div class="field"><label for="nw-time">Время <span class="req" aria-hidden="true">*</span></label><input id="nw-time" type="time" class="input" data-draft="time" value="${esc(d.time)}" aria-required="true"></div>
       ${placeField('new', d)}
@@ -1504,7 +1522,7 @@
     const here = D.walkingNow.filter(w => !S.blocked.includes(w.mom) && momById(w.mom) && walkZone(w) === id);
     const rows = here.map(w => { const m = momById(w.mom); return `<a class="row link" href="#mom-${m.id}">${ava(m.name, m.hue)}<span class="grow"><h3>${esc(m.name)}</h3><p>${esc(m.kidNote)}, ещё ${w.left} мин</p></span>${chev}</a>`; }).join('');
     openSheet(`<h2 id="sheet-title">${esc(z.name)}</h2>
-      <p>${own ? 'Вы добавили это место. Его видят все мамы района.' : other ? `Место добавила ${esc((momById(z.by) || {}).name || 'мама района')}. Его видят все мамы района.` : z.g ? 'Название по ближайшей улице: в карте у этого места нет имени.' : G && z.rank != null ? 'Место района из карты OpenStreetMap.' : 'Место района.'}</p>
+      <p>${own ? 'Вы добавили это место. Его видят все мамы района.' : other ? `Место добавила ${esc((momById(z.by) || {}).name || z.byName || 'мама района')}. Его видят все мамы района.` : z.g ? 'Название по ближайшей улице: в карте у этого места нет имени.' : G && z.rank != null ? 'Место района из карты OpenStreetMap.' : 'Место района.'}</p>
       <h3 class="lbl">Сейчас гуляют</h3>
       ${rows ? `<div class="group">${rows}</div>` : '<p class="hint">Сейчас здесь никто не гуляет.</p>'}
       <div class="btns"><button class="btn" data-act="zone-walk" data-id="${esc(id)}">${S.walking ? 'Перейти сюда' : 'Гуляю здесь'}</button><button class="btn ghost" data-act="zone-list" data-id="${esc(id)}">Показать списком</button></div>
@@ -1699,6 +1717,32 @@
     toast(`${m.name} приняла запрос. Теперь можно писать.`, { to: 'chat-' + id, label: 'Открыть чат' });
   };
   const rerender = focusSel => { const y = scrollY(); render(); scrollToY(y); if (focusSel) document.querySelector(focusSel)?.focus({ preventScroll: true }); };
+
+  // A new walk on the server: it checks the time, the place and the words; the list comes back from it.
+  const WALK_ERR = {
+    bad_at: ['nw-time', 'Это время уже прошло. Выберите время позже или другой день.'],
+    title_long: ['nw-title', `Сократите название до ${R.TITLE_LEN} символов.`],
+    title_unsafe: ['nw-title', 'Уберите из названия адрес, номер дома, ссылку или телефон — так мы бережём безопасность мам.'],
+    detail_unsafe: [null, 'Уберите из уточнения места адрес, номер дома, ссылку или телефон.'],
+    bad_addr: [null, 'Такого дома нет в списке района. Выберите адрес из подсказок.'],
+    bad_zone: [null, 'Этого места больше нет на схеме. Выберите другое.'],
+    sub_required: [null, 'Точка на карте — по подписке. Выберите место района или адрес.'],
+    walks_max: [null, 'Впереди уже 10 ваших прогулок — это максимум. Когда пройдёт ближайшая, можно будет создать новую.']
+  };
+  const createWalk = async w => {
+    const body = { at: walkAt(w.day, w.time), title: w.title, age: w.age, indoor: w.indoor, detail: w.detail };
+    if (w.zone) body.zone = w.zone; else if (w.addr) body.addr = { s: w.addr.s, n: w.addr.n }; else body.pin = w.pin;
+    try { await api('POST', 'walks', body); }
+    catch (e) {
+      const [field, text] = WALK_ERR[e.code] || [null, apiErr(e)];
+      if (field) document.getElementById(field)?.focus();
+      toast(text); return;
+    }
+    S.walkTab = 'mine'; rememberPlace(w); S.walkDraft = null;
+    await syncNearby(); save();
+    go('walks');
+    toast('Прогулка создана. Её видят мамы вашего города.');
+  };
 
   // ---------- actions ----------
   // Sign-in with the server: the code is sent and checked there.
@@ -2002,7 +2046,7 @@
         <div class="btns"><button class="btn ghost" data-act="close-sheet">Закрыть</button></div>`);
     },
     'place-cancel': () => placeBack(null),
-    'place-add': () => {
+    'place-add': async () => {
       const input = document.getElementById('place-name'), name = input.value.trim().replace(/\s+/g, ' ');
       placeDraft.name = name;
       const err = m => { const e = document.getElementById('place-err'); e.textContent = m; e.hidden = false; input.setAttribute('aria-invalid', 'true'); input.focus(); };
@@ -2012,6 +2056,16 @@
       if (same) { toast(`Такое место уже есть — выбрали «${same.name}»`); placeBack(same.id); return; }
       if (ownPlaces().length >= PLACES_MAX) return err('Вы добавили три своих места — это максимум.');
       if (placeDraft.x == null) return err('Отметьте на схеме, где это место — примерно.');
+      if (API.on) {
+        let r;
+        try { r = await api('POST', 'places', { name, x: placeDraft.x, y: placeDraft.y }); }
+        catch (e) { return e.code === 'place_unsafe' ? err('Без адресов, номеров домов и телефонов — так мы бережём безопасность мам. Назовите место так, как его знают мамы: «Сквер у ДК».')
+          : e.code === 'places_max' ? err('Вы добавили три своих места — это максимум.') : err(apiErr(e)); }
+        const p = placeFrom(r.place);
+        if (!S.places.some(x => x.id === p.id)) S.places.push(p);
+        save(); toast(r.existing ? `Такое место уже есть — выбрали «${p.name}»` : 'Место добавлено — его увидят мамы района');
+        placeBack(p.id); return;
+      }
       const id = 'p-' + Date.now().toString(36);
       S.places.push({ id, name: name.charAt(0).toUpperCase() + name.slice(1), x: placeDraft.x, y: placeDraft.y, by: 'me', dist: placeKey() }); save();
       toast('Место добавлено — его увидят мамы района');
@@ -2024,13 +2078,15 @@
       openSheet(`<h2 id="sheet-title">Удалить место «${esc(z.name)}»?</h2><p>Место пропадёт со схемы и из списков у всех мам района.</p>
         <div class="btns">${cancelBtn}<button class="btn danger" data-act="place-delete-confirm" data-id="${esc(id)}">Удалить место</button></div>`, '#sheet-cancel', 'dialog');
     },
-    'place-delete-confirm': el => {
+    'place-delete-confirm': async el => {
       const id = el.dataset.id;
+      if (API.on) { try { await api('DELETE', `places/${encodeURIComponent(id)}`); } catch (e) { if (e.status !== 404) { toast(apiErr(e)); return; } } }
       S.places = S.places.filter(p => p.id !== id); S.filters.zones = S.filters.zones.filter(z => z !== id); save();
       closeSheet(true); rerender(); toast('Место удалено');
     },
-    'place-report': el => {
+    'place-report': async el => {
       const id = el.dataset.id;
+      if (API.on) { try { await api('POST', `places/${encodeURIComponent(id)}/report`); } catch (e) { if (e.status !== 404) { toast(apiErr(e)); return; } } }
       S.hiddenPlaces = S.hiddenPlaces.concat(id); S.filters.zones = S.filters.zones.filter(z => z !== id); save();
       closeSheet(true); rerender(); toast('Спасибо. Место скрыто у вас, модератор его проверит.');
     },
@@ -2178,8 +2234,19 @@
     },
     'wtab': el => { S.walkTab = el.dataset.v; save(); render(); document.querySelector(`.seg [data-v="${S.walkTab}"]`)?.focus(); },
     'ttab': el => { S.todoTab = el.dataset.v; save(); render(); document.querySelector(`.seg [data-v="${S.todoTab}"]`)?.focus(); },
-    'go-walk': el => {
+    'go-walk': async el => {
       const id = el.dataset.id, w = allWalks().find(x => x.id === id);
+      if (API.on) {
+        const on = !S.going.includes(id);
+        try { await api(on ? 'PUT' : 'DELETE', `walks/${encodeURIComponent(id)}/going`); }
+        catch (e) { toast(e.status === 404 ? 'Эту прогулку отменили.' : apiErr(e)); await syncNearby(); render(); return; }
+        await syncNearby();
+        // The walk chat comes with the server chats; until then the toast only confirms.
+        toast(on ? `Вы записаны: ${dayLabel(w.day).toLowerCase()} в ${w.time}. ${w.addr ? 'Номер дома' : w.hasPin ? 'Точка' : 'Место'} — в карточке прогулки.` : 'Запись отменена');
+        const y = scrollY(); render(); scrollToY(y);
+        document.querySelector(`[data-act="go-walk"][data-id="${id}"]`)?.focus({ preventScroll: true });
+        return;
+      }
       if (S.going.includes(id)) { S.going = S.going.filter(x => x !== id); toast('Запись отменена'); }
       else {
         S.going.push(id);
@@ -2201,6 +2268,7 @@
       if (!d.time) { time.focus(); toast('Укажите время прогулки, чтобы мамы знали, когда выходить.'); return; }
       if (!d.zone && !d.pin && !d.addr) { document.getElementById('nw-place-err').hidden = false; document.querySelector('[data-act="pick-place"][data-for="new"]').focus(); return; }
       const w = { id: 'm' + Date.now(), day: Number(d.day), time: d.time, title: d.title.trim() || 'Прогулка с колясками', zone: d.zone || null, pin: d.pin || null, addr: d.addr || null, detail: d.detail || '', host: 'me', age: d.age, going: ['me'], indoor: !!d.indoor };
+      if (API.on) { createWalk(w); return; }
       S.myWalks.push(w); S.going.push(w.id); S.walkTab = 'mine'; rememberPlace(w); S.walkDraft = null; save();
       go('walks');
       toast(`Прогулка создана. Мамы с детьми ${w.age} получат приглашение.`);
@@ -2453,7 +2521,8 @@
     geoJob = (async () => {
       let file = null;
       for (const f of files) {
-        try { const res = await fetch(f, { headers: { accept: 'application/json' } }); if (res.ok) { file = GEO.check(await res.json()); if (file) break; } }
+        // The scheme's name is its file's: «voronezh__sovetskiy.json» → «voronezh/sovetskiy», as the server names it.
+        try { const res = await fetch(f, { headers: { accept: 'application/json' } }); if (res.ok) { file = GEO.check(await res.json()); if (file) { file.id = f.replace(/^data\/places\//, '').replace(/\.json$/, '').replace('__', '/'); break; } } }
         catch (e) { /* missing or offline: try the next, then the example */ }
       }
       if (geoFor !== want) return false;
