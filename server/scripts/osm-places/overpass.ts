@@ -14,25 +14,52 @@ export function nameArg(raw: string): string {
 }
 const coord = (v: number) => { if (!Number.isFinite(v) || Math.abs(v) > 180) throw new Error('Неверные координаты'); return v; };
 
-// A district by its name near the city centre (the same name exists in many cities); a city by the areas around its centre.
-export function findQuery(t: Target): string {
-  const lat = coord(t.lat), lon = coord(t.lon), name = nameArg(t.name);
-  if (t.kind === 'district') {
-    const base = name.replace(/ район$/, '');
-    return `[out:json][timeout:60];rel["boundary"="administrative"]["name"~"^(район |муниципальный округ |поселение )?${base}( район)?$",i](around:40000,${lat},${lon});out tags bb;`;
-  }
-  return `[out:json][timeout:60];is_in(${lat},${lon})->.a;rel(pivot.a)["boundary"="administrative"]["name"~"^(городской округ |город |муниципальное образование )?${name}$",i];out tags bb;`;
+// How a district's name may be written in OpenStreetMap: «район Арбат», «муниципальный округ Арбат», «Академический район»;
+// a Moscow okrug is «Новомосковский административный округ».
+export function districtPattern(raw: string): string {
+  const base = nameArg(raw).replace(/ район$/, '').replace(/ округ$/, ' (административный )?округ');
+  return `^(район |муниципальный округ |поселение )?${base}( район)?$`;
 }
 
-// District: the district level first (8, then 9, 10, 7). City: the widest level, so no part of the city is left out.
-export function pickBoundary<T extends Rel>(els: T[], kind: Target['kind']): T | null {
+// A district by its name near the city centre (the same name exists in many cities); a city: every boundary around
+// its centre, the name is matched in pickBoundary (it may be an adjective: «Челябинский городской округ»).
+export function findQuery(t: Target): string {
+  const lat = coord(t.lat), lon = coord(t.lon);
+  if (t.kind === 'district') {
+    return `[out:json][timeout:60];rel["boundary"="administrative"]["name"~"${districtPattern(t.name)}",i](around:40000,${lat},${lon});out tags bb;`;
+  }
+  nameArg(t.name);
+  return `[out:json][timeout:60];is_in(${lat},${lon})->.a;rel(pivot.a)["boundary"="administrative"]["admin_level"~"^([4-9]|10)$"];out tags bb;`;
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+// A region, a republic or a rural district around the city is never the city.
+const NOT_CITY = /(^|[\s-])(область|край|республика|район)($|[\s-])/;
+// The city's own boundary by its name: «Воронеж», «городской округ Воронеж», «городской округ город Нижний Тагил»,
+// «муниципальное образование город Энгельс».
+function namedFor(relName: string, city: string): boolean {
+  const n = norm(relName), c = norm(city);
+  return !NOT_CITY.test(n) && (n === c || n.endsWith(` ${c}`));
+}
+// Only when no boundary carries the name: an adjective, «Челябинский городской округ» (the stem: «Пермь» → «перм»).
+function adjectiveFor(relName: string, city: string): boolean {
+  const n = norm(relName), stem = norm(city).replace(/[аеиоуыьэюяй]$/, '');
+  return !NOT_CITY.test(n) && stem.length >= 3 && n.includes(stem);
+}
+
+// District: the district level first (8, then 9, 10, 7; 5 is Saint Petersburg's districts, before 6 — the districts of
+// Leningrad Oblast around it). City: the widest boundary named for the city, so no part of it is left out;
+// an adjective only when none is (cities exported before keep the same boundary).
+export function pickBoundary<T extends Rel>(els: T[], kind: Target['kind'], city = ''): T | null {
   const rels = (els ?? []).filter(e => e?.type === 'relation' && e.tags?.name);
   const lvl = (e: T) => Number(e.tags?.admin_level ?? 99);
   if (kind === 'district') {
-    const order = [8, 9, 10, 7, 6];
+    const order = [8, 9, 10, 7, 5, 6];
     return rels.filter(e => order.includes(lvl(e))).sort((a, b) => order.indexOf(lvl(a)) - order.indexOf(lvl(b)))[0] ?? null;
   }
-  return rels.filter(e => lvl(e) >= 4).sort((a, b) => lvl(a) - lvl(b))[0] ?? null;
+  const widest = (test: (n: string, c: string) => boolean) =>
+    rels.filter(e => lvl(e) >= 4 && test(e.tags!.name, city)).sort((a, b) => lvl(a) - lvl(b))[0] ?? null;
+  return widest(namedFor) ?? widest(adjectiveFor);
 }
 
 // Everything the file needs, in one query: places with their centres, named streets with their lines, green, water,

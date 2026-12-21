@@ -19,7 +19,7 @@ const date = new Date().toISOString().slice(0, 10);
 
 async function features(t: Target): Promise<Features | null> {
   const found = await postOverpass(findQuery(t)); await Bun.sleep(PAUSE_MS);
-  const rel = pickBoundary(found.elements as { type: string; id: number; tags?: Record<string, string> }[], t.kind);
+  const rel = pickBoundary(found.elements as { type: string; id: number; tags?: Record<string, string> }[], t.kind, t.name);
   if (!rel) return null;
   const data = await postOverpass(featuresQuery(rel.id)); await Bun.sleep(PAUSE_MS);
   if (data.remark) console.warn(`  ${t.name}: ${data.remark}`);
@@ -63,8 +63,8 @@ if (import.meta.main) {
         done.push(f);
       } catch (err) { failed.push(d.id); console.warn(`  ${d.id}: ${(err as Error).message}`); }
     }
-    // «Весь город» only when the whole city was exported, so it never misses districts.
-    if (wanted(c.id) && done.length) await write(mergeFeatures(done), { id: c.id, name: 'Весь город', city: c.name, date, maxPlaces: 200 });
+    // «Весь город» only when every district was exported, so it never misses one (or carries a wrong one).
+    if (wanted(c.id) && done.length && done.length === picked.length) await write(mergeFeatures(done), { id: c.id, name: 'Весь город', city: c.name, date, maxPlaces: 200 });
   }
   if (failed.length) { console.error(`Не выгружены (${failed.length}): ${failed.join(', ')}`); process.exit(1); }
 }

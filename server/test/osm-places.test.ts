@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { collect, fileName, mergeFeatures, simplify, streetOn, toFile } from '../scripts/osm-places/build';
-import { featuresQuery, findQuery, nameArg, pickBoundary } from '../scripts/osm-places/overpass';
+import { districtPattern, featuresQuery, findQuery, nameArg, pickBoundary } from '../scripts/osm-places/overpass';
 import fixture from './fixtures/overpass-places.json';
 
 const meta = { id: 'test/testovyy', name: 'Тестовый район', city: 'Тест', date: '2026-12-11' };
@@ -142,7 +142,6 @@ test('a district is looked up by name near its city; a city by its centre', () =
   expect(d).toContain('[out:json]');
   const c = findQuery({ kind: 'city', name: 'Воронеж', lat: 51.67, lon: 39.2 });
   expect(c).toContain('is_in(51.67,39.2)');
-  expect(c).toContain('Воронеж');
 });
 
 test('the boundary picked is the district level, or the widest city level', () => {
@@ -155,8 +154,53 @@ test('the boundary picked is the district level, or the widest city level', () =
     { type: 'relation', id: 3, tags: { name: 'Воронеж', admin_level: '8' } },
     { type: 'relation', id: 4, tags: { name: 'городской округ Воронеж', admin_level: '6' } }
   ];
-  expect(pickBoundary(cities, 'city')?.id).toBe(4);
-  expect(pickBoundary([], 'city')).toBeNull();
+  expect(pickBoundary(cities, 'city', 'Воронеж')?.id).toBe(4);
+  expect(pickBoundary([], 'city', 'Воронеж')).toBeNull();
+});
+
+// All-cities run, 21.12: Saint Petersburg's districts are admin level 5, and the level-6 districts of Leningrad Oblast
+// with the same names (Выборгский, Кировский) border the city — they were exported instead.
+test('a district of Saint Petersburg (level 5) wins over the same name in Leningrad Oblast (level 6)', () => {
+  const els = [
+    { type: 'relation', id: 1, tags: { name: 'Выборгский район', admin_level: '6' } },
+    { type: 'relation', id: 2, tags: { name: 'Выборгский район', admin_level: '5' } }
+  ];
+  expect(pickBoundary(els, 'district')?.id).toBe(2);
+});
+
+// Moscow's «Новомосковский округ» is «Новомосковский административный округ» in OpenStreetMap.
+test('a Moscow okrug is found by its full name', () => {
+  const re = (name: string) => new RegExp(districtPattern(name), 'i');
+  expect(re('Новомосковский округ').test('Новомосковский административный округ')).toBe(true);
+  expect(re('Новомосковский округ').test('Новомосковский округ')).toBe(true);
+  expect(re('Академический район').test('Академический район')).toBe(true);
+  expect(re('Академический район').test('район Академический')).toBe(true);
+  expect(re('Арбат').test('муниципальный округ Арбат')).toBe(true);
+  expect(re('Арбат').test('Арбатский район')).toBe(false);
+});
+
+// Twelve cities were not found: their boundary is named with an adjective («Челябинский городской округ») or a longer
+// prefix («городской округ город Нижний Тагил»). Every boundary around the centre comes back; the name is matched here.
+test('a city is found by an adjective or a long prefix, never by its region or a rural district', () => {
+  const rel = (id: number, name: string, level: number) => ({ type: 'relation', id, tags: { name, admin_level: String(level) } });
+  const around = [rel(1, 'Челябинская область', 4), rel(2, 'Челябинский городской округ', 6), rel(3, 'Центральный район', 9)];
+  expect(pickBoundary(around, 'city', 'Челябинск')?.id).toBe(2);
+  expect(pickBoundary([rel(1, 'Пермский край', 4), rel(2, 'Пермский городской округ', 6)], 'city', 'Пермь')?.id).toBe(2);
+  // A boundary with the city's own name wins over an adjective: cities exported before keep their boundary.
+  expect(pickBoundary([rel(1, 'Пермский край', 4), rel(2, 'Пермский муниципальный округ', 6), rel(3, 'Пермь', 8)], 'city', 'Пермь')?.id).toBe(3);
+  expect(pickBoundary([rel(1, 'Кемеровская область — Кузбасс', 4), rel(2, 'Кемеровский городской округ', 6)], 'city', 'Кемерово')?.id).toBe(2);
+  expect(pickBoundary([rel(1, 'Свердловская область', 4), rel(2, 'городской округ город Нижний Тагил', 6)], 'city', 'Нижний Тагил')?.id).toBe(2);
+  expect(pickBoundary([rel(1, 'Саратовская область', 4), rel(2, 'Энгельсский муниципальный район', 6), rel(3, 'муниципальное образование город Энгельс', 8)], 'city', 'Энгельс')?.id).toBe(3);
+  expect(pickBoundary([rel(1, 'Карачаево-Черкесская Республика', 4), rel(2, 'Черкесский городской округ', 6)], 'city', 'Черкесск')?.id).toBe(2);
+  expect(pickBoundary([rel(1, 'Орловская область', 4), rel(2, 'городской округ Орёл', 6)], 'city', 'Орел')?.id).toBe(2);
+  expect(pickBoundary([rel(1, 'Севастополь', 4)], 'city', 'Севастополь')?.id).toBe(1);
+  expect(pickBoundary([rel(1, 'Челябинская область', 4), rel(3, 'Центральный район', 9)], 'city', 'Челябинск')).toBeNull();
+});
+
+test('a city query returns every boundary around the centre, not only one name', () => {
+  const c = findQuery({ kind: 'city', name: 'Челябинск', lat: 55.16, lon: 61.4 });
+  expect(c).toContain('is_in(55.16,61.4)');
+  expect(c).not.toContain('Челябинск');
 });
 
 test('features are asked for inside the boundary area', () => {
