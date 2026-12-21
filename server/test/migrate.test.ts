@@ -11,8 +11,9 @@ test('applies every migration to an empty database', async () => {
   const applied = await migrate(sql);
   expect(applied).toContain('001_places');
   expect(applied).toContain('002_accounts');
+  expect(applied).toContain('003_nearby');
   const tables = await sql`select table_name from information_schema.tables where table_schema = 'public' order by 1`;
-  expect(tables.map((t: { table_name: string }) => t.table_name)).toEqual(['cities', 'districts', 'login_codes', 'schema_migrations', 'sessions', 'users']);
+  expect(tables.map((t: { table_name: string }) => t.table_name)).toEqual(['blocks', 'cities', 'districts', 'login_codes', 'reports', 'schema_migrations', 'sessions', 'users', 'walking']);
 });
 
 test('a second run applies nothing', async () => {

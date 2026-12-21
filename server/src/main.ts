@@ -29,7 +29,8 @@ const app = createApp({ sql, cfg: { dev, ...(secret ? { secret } : {}), origin: 
 const trustProxy = process.env.MF_TRUST_PROXY === '1';
 const server = Bun.serve({
   port: Number(process.env.PORT ?? 8787), hostname: process.env.HOST ?? '127.0.0.1',
-  fetch: (req, srv) => app.fetch(req, (trustProxy && req.headers.get('x-forwarded-for')?.split(',')[0].trim()) || srv.requestIP(req)?.address || '')
+  fetch: (req, srv) => app.fetch(req, (trustProxy && req.headers.get('x-forwarded-for')?.split(',')[0].trim()) || srv.requestIP(req)?.address || '', srv),
+  websocket: app.websocket
 });
 console.log(`Миграции: ${applied.length ? applied.join(', ') : 'новых нет'}. Городов: ${seeded.cities}, районов: ${seeded.districts}.${dev ? ' Режим разработки: SMS и подтверждение — заглушки.' : ''}`);
 console.log(`Сервер: http://${server.hostname}:${server.port}`);

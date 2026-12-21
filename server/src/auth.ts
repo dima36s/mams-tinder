@@ -139,6 +139,7 @@ export const authRoutes: RouteDef[] = [
 
   ['POST', '/api/auth/logout-all', 'user', async ctx => {
     await ctx.sql`delete from sessions where user_id = ${ctx.user!.id}`;
+    ctx.live?.drop(ctx.user!.id);
     return signedOut(ctx);
   }]
 ];

@@ -9,6 +9,10 @@ globalThis.MR_RULES = (() => {
   const INTERESTS = ['Долгие прогулки', 'Кофе с собой', 'Слинг', 'Спорт с коляской', 'Книги', 'Развивашки',
     'Йога после родов', 'Готовка', 'Фото', 'Работа в декрете', 'Двойняшки', 'Особые дети'];
   const TIMES = ['Утром', 'Днём', 'Вечером'];
+  const REPORT_REASONS = ['Ведёт себя грубо', 'Подозреваю, что это не мама', 'Просит деньги или рекламирует',
+    'Спрашивает адрес или личные данные', 'Другое'];
+  // «Гуляю сейчас»: сколько минут ещё, и заметка «что вы делаете».
+  const WALK_MIN = 10, WALK_MAX = 240, NOTE_LEN = 80;
   // Свои интересы: до пяти, до 50 символов, без ссылок и номеров телефонов (их увидят другие мамы).
   const OWN_MAX = 5, OWN_LEN = 50;
   const ABOUT_LEN = 300;
@@ -46,6 +50,6 @@ globalThis.MR_RULES = (() => {
     return same;
   };
 
-  return { AGES, ageMonths, rangeOf, INTERESTS, TIMES, OWN_MAX, OWN_LEN, ABOUT_LEN, DETAIL_LEN, normPhone, validPhone,
+  return { AGES, ageMonths, rangeOf, INTERESTS, TIMES, REPORT_REASONS, WALK_MIN, WALK_MAX, NOTE_LEN, OWN_MAX, OWN_LEN, ABOUT_LEN, DETAIL_LEN, normPhone, validPhone,
     ikey, UNSAFE, unsafeText, PLACE_ADDR, detailBad, ADDRESS, cases };
 })();
