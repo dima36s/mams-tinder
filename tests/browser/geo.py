@@ -1,11 +1,13 @@
 """Real places of the district (OpenStreetMap file) and search by street or place in «Поблизости».
 The district file is served from qa/fixtures (a test district); usage: python3 -I geo.py"""
-import asyncio, json
+import asyncio, json, os
 from playwright.async_api import async_playwright
 
 URL = 'http://127.0.0.1:8766/index.html'
 KEY = 'mama-ryadom-proto-v1'
-FX = open(__import__('os').path.join(__import__('os').path.dirname(__file__), 'fixtures', 'akad.json'), encoding='utf-8').read()
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+FX = open(os.path.join(HERE, 'fixtures', 'akad.json'), encoding='utf-8').read()
 MADE_UP = ['Парк у пруда', 'Стадион школы', 'Сквер у ДК', 'Двор ЖК']
 fails, passes, n = [], 0, 0
 
@@ -153,6 +155,53 @@ async def main():
         await pg.fill('#moms-q', 'pwn'); await pg.wait_for_timeout(200)
         check('nothing from the file runs or becomes markup', await pg.evaluate('!window.pwned') and await pg.locator('#pwn, #pwn2, #pwn3').count() == 0, await pg.evaluate('window.pwned'))
         check('a bad shape is dropped, the rest is kept', await pg.locator('#zone-map svg path[data-l="green"]').count() == 0 and await pg.locator('#zone-map svg path[data-l="major"]').count() == 1, '')
+        await ctx.close()
+
+        # A real crowded district (Voronezh, Центральный, 21.12): the name «Парк «Аллея павшим сотрудникам СХИ»» covered
+        # the count of moms on Дендропарк ВГАУ next to it, and the yard stood in the reservoir.
+        VRN = open(os.path.join(ROOT, 'data', 'places', 'voronezh__tsentralnyy.json'), encoding='utf-8').read()
+        for w in (375, 1280):
+            ctx, pg, errs = await page({'ekaterinburg__akademicheskiy.json': VRN}, w)
+            await patch(pg, momsView='scheme'); await go(pg, 'moms')
+            covered = await pg.evaluate('''(() => {
+              const r = el => el.getBoundingClientRect(), hit = (a, b) => !(a.right < b.left || a.left > b.right || a.bottom < b.top || a.top > b.bottom);
+              const dots = [...document.querySelectorAll('#zone-map svg circle[r="13"]')];
+              const names = [...document.querySelectorAll('#zone-map svg text:not(.count)')];
+              return dots.flatMap(d => names.filter(t => t.parentNode !== d.parentNode && hit(r(d), r(t))).map(t => t.textContent));
+            })()''')
+            check(f'{w}: no name covers the count of moms on another place', covered == [], covered)
+            await ctx.close()
+
+        # One street written three ways in OpenStreetMap (Voronezh, 21.12): «улица Ломоносова», «Улица Ломоносова», «Ломоносова».
+        # The app shows it once, under the street's own name, with all its houses; another street of the same name stays apart.
+        ctx, pg, errs = await page({})
+        res = await pg.evaluate('''(() => {
+          const f = MR_GEO.check({ v: 1, k: 10, places: [{ id: 'p1', n: 'Сквер', t: 'Сквер', x: 10, y: 10 }],
+            streets: [{ n: 'улица Ломоносова', p: [[1, 1], [2, 2]] }],
+            houses: { 'улица Ломоносова': [['1', 1, 1], ['8', 2, 2]], 'Улица Ломоносова': [['8', 2, 2], ['10', 3, 3]], 'Ломоносова': [['1А', 4, 4]],
+                      'Ломоносова ': [['12', 5, 5]], 'переулок Ломоносова': [['3', 6, 6]] } });
+          return { keys: [...f.houses.keys()], sug: MR_GEO.addrStreets(f, 'Ломоносова 8').map(o => [o.s, o.h && o.h.n]),
+                   all: MR_GEO.addrHouses(f, 'улица Ломоносова', '', 20).map(h => h.n) };
+        })()''')
+        check('street spellings merge into the street\'s own name', res['keys'] == ['улица Ломоносова', 'переулок Ломоносова'], res['keys'])
+        check('«Ломоносова 8» suggests the street once, with house 8, first', res['sug'][:1] == [['улица Ломоносова', '8']] and [x[0] for x in res['sug']].count('улица Ломоносова') == 1, res['sug'])
+        check('the merged street has every house once', res['all'] == ['1', '1А', '8', '10', '12'], res['all'])
+
+        # The yard and a mom-named place (Voronezh, 21.12): «Двор» stood in the reservoir (a bridge point) and the name
+        # «Горка во дворах» covered the count of moms on the park next to it.
+        spot = await pg.evaluate('''(() => {
+          const park = { name: 'Парк', x: 150, y: 150 };
+          const s = MR_GEO.freeSpot([[[150, 125], [160, 128], [240, 200]]], [park], 'Горка во дворах', [190, 120]);
+          const l = MR_GEO.labelAt('Горка во дворах', s.x, s.y).box, mark = [park.x - 16, park.y - 16, park.x + 16, park.y + 16];
+          return { s, covers: MR_GEO.overlap(l, mark) };
+        })()''')
+        check('a new place\'s name does not cover the mark of a taken place', not spot['covers'], spot)
+        yard = await pg.evaluate('''(() => {
+          const f = MR_GEO.check({ v: 1, k: 10, places: [{ id: 'p1', n: 'Сквер', t: 'Сквер', x: 200, y: 200 }],
+            streets: [{ n: 'Мост', p: [[110, 130], [120, 130]] }], houses: { 'улица Мира': [['1', 60, 60], ['2', 64, 66]] } });
+          return MR_GEO.spotPoints(f);
+        })()''')
+        check('the yard is looked for among houses first, streets after (bridges cross water)', yard == [[[60, 60], [64, 66]], [[110, 130], [120, 130]]], yard)
         await ctx.close()
 
         await b.close()
