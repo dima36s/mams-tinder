@@ -154,6 +154,24 @@ async def main():
         t = await pg.evaluate("[...document.querySelectorAll('#zone-map .zone-hit')].map(b => b.getAttribute('aria-label'))")
         check('the scheme shows places of the district and «Двор» as a point area', any('Площадка «Радуга»' in x for x in t) and any(x.startswith('Двор:') for x in t) and not any('Двор ЖК' in x for x in t), t)
 
+        print('Cancelling your own walk')
+        wid = 'mcancel'
+        s0 = await st()
+        await patch(myWalks=s0['myWalks'] + [{'id': wid, 'day': 1, 'time': '11:00', 'title': 'Круг у пруда', 'zone': 'park', 'pin': None, 'addr': None, 'detail': '', 'host': 'me', 'age': '6–12 мес', 'going': ['me', 'anya'], 'indoor': False}],
+                    going=s0['going'] + [wid], chats={**s0['chats'], 'g-' + wid: [{'who': 'anya', 'text': 'Приду!', 't': '10:00'}]}, walkTab='mine')
+        await go('walks')
+        await pg.click(f'[data-act="walk-cancel"][data-id="{wid}"]'); await pg.wait_for_timeout(250)
+        sh = await sheet()
+        check('a confirmation names the walk and who signed up', 'Отменить прогулку «Круг у пруда»?' in sh and 'Записалась ещё 1 мама' in sh, sh)
+        await pg.click('.sheet #sheet-cancel'); await pg.wait_for_timeout(250)
+        check('«Оставить прогулку» keeps it', any(w['id'] == wid for w in (await st())['myWalks']))
+        await pg.click(f'[data-act="walk-cancel"][data-id="{wid}"]'); await pg.wait_for_timeout(250)
+        await pg.click('.sheet [data-act="walk-cancel-confirm"]'); await pg.wait_for_timeout(300)
+        s1 = await st()
+        check('the walk, the sign-up and the walk chat are gone', not any(w['id'] == wid for w in s1['myWalks']) and wid not in s1['going'] and 'g-' + wid not in s1['chats'], (s1['going'], list(s1['chats'])))
+        check('toast «Прогулка отменена»', 'Прогулка отменена' in await pg.inner_text('#toast-root'), await pg.inner_text('#toast-root'))
+        check('focus is not lost', await pg.evaluate('document.activeElement !== document.body'))
+
         check('no page errors', not errs, errs)
         await b.close()
     print(f'\n{passes} passed, {len(fails)} failed')

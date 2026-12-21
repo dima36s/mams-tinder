@@ -64,7 +64,7 @@ async def main():
         mine = [w for w in (await a.api('walks'))['body']['walks'] if w['title'] == title]
         check('the walk is on the server with the house', len(mine) == 1 and mine[0]['addr']['n'] == '5' and mine[0]['addr']['s'].endswith('Ворошилова'), mine)
         t = walk_card(await a.text(), title)
-        check('Аня sees the house and «Вы организатор»', 'Ворошилова, 5' in t and 'Вы организатор' in t, t)
+        check('Аня sees the house, «вы организатор» and «Отменить прогулку»', 'Ворошилова, 5' in t and 'вы организатор' in t and 'Отменить прогулку' in t, t)
 
         print('Мария sees the street, the house only after signing up')
         await m.go('walks'); await m.pg.click('[data-act="wtab"][data-v="soon"]'); await m.pg.wait_for_timeout(300)
@@ -104,6 +104,17 @@ async def main():
         t = walk_card(await o.text(), title2)
         check('Ольга from another district sees it by name', PLACE in t and 'Место не выбрано' not in t, t)
         check('…but not the place itself in her district', not any(x['name'] == PLACE for x in (await o.api('places'))['body']['places']))
+
+        print('Аня cancels her walk; Мария, who signed up, learns it without reloading')
+        await m.go('walks'); await m.pg.click('[data-act="wtab"][data-v="mine"]'); await m.pg.wait_for_timeout(300)
+        check('Мария has the walk in «Мои»', title in await m.text(), (await m.text())[:300])
+        await a.go('walks'); await a.pg.click('[data-act="wtab"][data-v="mine"]'); await a.pg.wait_for_timeout(300)
+        await a.pg.click(f'[data-act="walk-cancel"][data-id="{mine[0]["id"]}"]'); await a.pg.wait_for_timeout(300)
+        check('the confirmation names it and says who signed up', f'Отменить прогулку «{title}»?' in await a.sheet() and 'Записалась ещё 1 мама' in await a.sheet(), await a.sheet())
+        await a.pg.click('.sheet [data-act="walk-cancel-confirm"]'); await a.pg.wait_for_timeout(1000)
+        check('Аня: «Прогулка отменена», gone from the server', 'Прогулка отменена' in await a.toast() and not any(w['id'] == mine[0]['id'] for w in (await a.api('walks'))['body']['walks']), await a.toast())
+        await m.pg.wait_for_timeout(1500)
+        check('Мария is told «отменили» and the walk left her list', f'Прогулку «{title}» отменили' in await m.toast() and title not in await m.text(), [await m.toast(), (await m.text())[:300]])
 
         print('A mom walking at a point of the same scheme shows as «Двор», never the point')
         await m.go('moms'); await m.pg.click('[data-act="mview"][data-v="list"]'); await m.pg.wait_for_timeout(300)

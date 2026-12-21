@@ -316,11 +316,13 @@
         S.blocked = b.blocked.map(x => x.id); blockedNames = Object.fromEntries(b.blocked.map(x => [x.id, x.name]));
         S.walking = walkingFrom(w.mine);
         S.places = pl.places.map(placeFrom); // before the walks: a walk at an own place needs it known
-        const walks = wk.walks.map(walkFrom).filter(x => x.day >= 0);
+        const was = D.walks.filter(x => S.going.includes(x.id)), walks = wk.walks.map(walkFrom).filter(x => x.day >= 0);
         D.walks = walks.filter(x => x.host !== 'me'); S.myWalks = walks.filter(x => x.host === 'me');
         S.going = walks.filter(x => x.going.includes('me')).map(x => x.id);
         const accepted = applyChats(ch.chats, rq);
+        const gone = was.filter(x => !walks.some(y => y.id === x.id) && new Date(walkAt(x.day, x.time)) > now());
         save();
+        for (const x of gone) toast(`Прогулку «${x.title}» отменили`, { to: 'walks', label: 'Открыть прогулки' });
         for (const id of accepted) { const mm = momById(id); if (mm) toast(`${mm.name} приняла запрос. Теперь можно писать.`, { to: 'chat-' + id, label: 'Открыть чат' }); }
         return true;
       } catch (e) { if (e.status === 401) { liveClose(); signedOutLocal(); go('welcome'); } return false; }
@@ -615,7 +617,7 @@
     const mine = w.host === 'me', going = S.going.includes(w.id) || mine;
     const others = (w.going || []).filter(id => id !== 'me'), people = others.map(momById).filter(Boolean);
     const n = others.length + (going ? 1 : 0);
-    const action = mine ? '<span class="small muted">Вы организатор</span>'
+    const action = mine ? (preview ? '<span class="small muted">Вы организатор</span>' : `<button class="btn sm danger-ghost" data-act="walk-cancel" data-id="${w.id}" aria-haspopup="dialog">Отменить прогулку</button>`)
       : going ? `<button class="btn sm ghost" data-act="go-walk" data-id="${w.id}">Отменить запись</button>`
         : `<button class="btn sm" data-act="go-walk" data-id="${w.id}">Записаться</button>`;
     const point = w.addr ? (preview ? '<p class="small muted">Номер дома увидят только записавшиеся.</p>'
@@ -632,7 +634,7 @@
         <p>${esc(placeLabel(w, going) || 'Место не выбрано')}, дети ${esc(w.age)}${w.indoor ? ', в помещении' : ''}</p>
         ${point}
         <div class="meta">
-          <span class="who"><span class="stack-ava">${people.slice(0, 4).map(m => ava(m.name, m.hue, 'xs')).join('')}${going ? myAva('xs') : ''}</span>${n} ${plural(n, ['идёт', 'идут', 'идут'])}${going && !mine ? ', вы тоже' : ''}</span>
+          <span class="who"><span class="stack-ava">${people.slice(0, 4).map(m => ava(m.name, m.hue, 'xs')).join('')}${going ? myAva('xs') : ''}</span>${n} ${plural(n, ['идёт', 'идут', 'идут'])}${mine && !preview ? ', вы организатор' : going && !mine ? ', вы тоже' : ''}</span>
           ${action}
         </div>
       </div>
@@ -2356,6 +2358,28 @@
     'wd-day': el => setWalkDraft('day', el.dataset.v, el),
     'wd-age': el => setWalkDraft('age', el.dataset.v, el),
     'wd-indoor': el => { S.walkDraft.indoor = !S.walkDraft.indoor; S.walkDraft.dirty = true; el.setAttribute('aria-checked', S.walkDraft.indoor); save(); refreshPreview(); },
+    // Your own walk: cancelled after a confirmation that names it; it leaves every list, with its chat.
+    'walk-cancel': el => {
+      const w = S.myWalks.find(x => x.id === el.dataset.id);
+      if (!w) return;
+      const others = (w.going || []).filter(id => id !== 'me').length;
+      openSheet(`<h2 id="sheet-title">Отменить прогулку «${esc(w.title)}»?</h2>
+        <p>${esc(dayLabel(w.day))}, ${esc(w.time)}. Прогулка пропадёт из списка у всех мам вместе с чатом прогулки.${others ? ` ${plural(others, ['Записалась', 'Записались', 'Записались'])} ещё ${others} ${plural(others, ['мама', 'мамы', 'мам'])} — ${others === 1 ? 'она увидит' : 'они увидят'}, что прогулку отменили.` : ''}</p>
+        <div class="btns"><button class="btn ghost" data-act="close-sheet" id="sheet-cancel">Оставить прогулку</button><button class="btn danger" data-act="walk-cancel-confirm" data-id="${esc(w.id)}">Отменить прогулку</button></div>`, '#sheet-cancel', 'dialog');
+    },
+    'walk-cancel-confirm': async el => {
+      const id = el.dataset.id;
+      if (API.on) {
+        try { await api('DELETE', `walks/${encodeURIComponent(id)}`); }
+        catch (e) { if (e.status !== 404) { toast(apiErr(e)); return; } }
+        await syncNearby();
+      }
+      S.myWalks = S.myWalks.filter(w => w.id !== id); S.going = S.going.filter(x => x !== id);
+      delete S.chats['g-' + id]; delete S.unread['g-' + id]; save();
+      closeSheet(true); rerender();
+      (document.querySelector('[data-act="wtab"][aria-pressed="true"]') || view).focus({ preventScroll: true });
+      toast('Прогулка отменена');
+    },
     'discard-walk': () => { S.walkDraft = null; save(); render(); toast('Черновик очищен'); },
     'create-walk': () => {
       const d = S.walkDraft, time = document.getElementById('nw-time');
