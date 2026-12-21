@@ -53,6 +53,85 @@ test('an embankment street becomes a place to walk', () => {
   expect(byName()['Набережная реки Исети']).toMatchObject({ t: 'Набережная' });
 });
 
+// Names as they came in the all-cities run (21.12): ~1500 of 12 900 places had one of these.
+const node = (id: number, tags: Record<string, string>, lat = 55.75, lon = 37.6) => ({ type: 'node', id, lat, lon, tags });
+const nameOf = (tags: Record<string, string>) => collect([node(1, tags)] as Parameters<typeof collect>[0]).places[0]?.n;
+
+test('quotes become «», and a name already in quotes is not quoted twice', () => {
+  expect(nameOf({ leisure: 'park', name: 'Парк "Комсомольский"' })).toBe('Парк «Комсомольский»');
+  expect(nameOf({ shop: 'mall', name: 'ТД "Енисей"' })).toBe('ТД «Енисей»');
+  expect(nameOf({ shop: 'mall', name: 'ТРК "Сафари"' })).toBe('ТРК «Сафари»');
+  expect(nameOf({ shop: 'mall', name: 'Авторынок "Астра"' })).toBe('Авторынок «Астра»');
+  expect(nameOf({ leisure: 'park', name: 'ПКиО "Сосновый бор"' })).toBe('ПКиО «Сосновый бор»');
+  expect(nameOf({ leisure: 'park', name: '"Юность"' })).toBe('Парк «Юность»');
+  expect(nameOf({ shop: 'mall', name: '«Пехорка»' })).toBe('ТЦ «Пехорка»');
+  expect(nameOf({ leisure: 'park', name: '"Вечный" огонь' })).toBe('Парк «Вечный» огонь');
+  expect(nameOf({ shop: 'mall', name: 'ТРЦ `Гранд Ривер`' })).toBe('ТРЦ «Гранд Ривер»');
+  expect(nameOf({ leisure: 'park', name: 'Сквер „50 лет Советскому району“' })).toBe('Сквер «50 лет Советскому району»');
+  expect(nameOf({ leisure: 'park', name: 'Сквер "У ФГОУ ВПО "Сибирский Федеральный университет"' })).toBe('Сквер «У ФГОУ ВПО «Сибирский Федеральный университет»»');
+  expect(nameOf({ shop: 'mall', name: 'Brаnds`Stories' })).toBe('ТЦ «Brаnds’Stories»');
+  expect(nameOf({ shop: 'mall', name: 'People’s Park' })).toBe('ТЦ «People’s Park»');
+  expect(nameOf({ leisure: 'playground', name: "Papa's & Mama's" })).toBe("Площадка «Papa's & Mama's»");
+});
+
+test('a name that already says what the place is gets nothing in front', () => {
+  expect(nameOf({ leisure: 'park', name: 'ПКиО Эдельвейс' })).toBe('ПКиО Эдельвейс');
+  expect(nameOf({ leisure: 'park', name: 'Площадь Победы' })).toBe('Площадь Победы');
+  expect(nameOf({ leisure: 'park', name: 'Набережная озера Смолино' })).toBe('Набережная озера Смолино');
+  expect(nameOf({ leisure: 'garden', name: 'Бульвар Игната Фокина' })).toBe('Бульвар Игната Фокина');
+  expect(nameOf({ leisure: 'garden', name: 'сквер Трудовой славы' })).toBe('Сквер Трудовой славы');
+  expect(nameOf({ leisure: 'park', name: 'Дендропарк ВГАУ' })).toBe('Дендропарк ВГАУ');
+  expect(nameOf({ leisure: 'park', name: 'Сосновый бор' })).toBe('Сосновый бор');
+  expect(nameOf({ shop: 'mall', name: 'МЕТРО ТЦ' })).toBe('МЕТРО ТЦ');
+  expect(nameOf({ shop: 'mall', name: 'KazanMall' })).toBe('KazanMall');
+  // Not a kind word: «лес» inside «Шелест», «бор» inside «Борисоглебский»; a mall named «Парк» is still a mall.
+  expect(nameOf({ leisure: 'park', name: 'Берёзки' })).toBe('Парк «Берёзки»');
+  expect(nameOf({ leisure: 'park', name: 'Шелест' })).toBe('Парк «Шелест»');
+  expect(nameOf({ leisure: 'park', name: 'Борисоглебский' })).toBe('Парк «Борисоглебский»');
+  expect(nameOf({ shop: 'mall', name: 'Парк' })).toBe('ТЦ «Парк»');
+});
+
+test('a name with no Russian letters gives way to the Russian one, when there is one', () => {
+  expect(nameOf({ leisure: 'park', name: 'Park the First Revolutionary Committee of Chukotka', 'name:ru': 'Парк Первого ревкома Чукотки' })).toBe('Парк Первого ревкома Чукотки');
+  expect(nameOf({ shop: 'mall', name: 'Family Room' })).toBe('ТЦ «Family Room»');
+});
+
+test('a one-word name in capitals and a stray full stop are tidied; initials, «гг.» and brands are kept', () => {
+  expect(nameOf({ leisure: 'park', name: 'ДЕНДРОПАРК' })).toBe('Дендропарк');
+  expect(nameOf({ shop: 'mall', name: 'ТРЦ ИРС' })).toBe('ТРЦ ИРС');
+  expect(nameOf({ amenity: 'community_centre', name: 'ДК ЧГУ' })).toBe('ДК ЧГУ');
+  expect(nameOf({ leisure: 'park', name: 'Сквер лавки премирения.' })).toBe('Сквер лавки премирения');
+  expect(nameOf({ leisure: 'park', name: 'Сквер им. Казанника А.И.' })).toBe('Сквер им. Казанника А.И.');
+  expect(nameOf({ leisure: 'park', name: 'Сквер на 16-й линии В.О.' })).toBe('Сквер на 16-й линии В.О.');
+  const memorial = 'Мемориальный парк воинам, павшим в битве за Москву в 1941-42 гг.';
+  expect(nameOf({ leisure: 'park', name: memorial })).toBe(memorial);
+});
+
+const way = (id: number, tags: Record<string, string>, pts: [number, number][]) =>
+  ({ type: 'way', id, tags, geometry: pts.map(([lat, lon]) => ({ lat, lon })) });
+
+test('an embankment is named as people say it, without «улица»; the street keeps its own name', () => {
+  const one = (n: string) => collect([way(1, { highway: 'residential', name: n }, [[55.75, 37.6], [55.751, 37.601]])] as Parameters<typeof collect>[0]);
+  expect(one('улица Красная Набережная').places.map(p => p.n)).toEqual(['Красная набережная']);
+  expect(one('улица Набережная реки Волга').places.map(p => p.n)).toEqual(['Набережная реки Волга']);
+  expect(one('улица 2-я Набережная Семиковки').places.map(p => p.n)).toEqual(['2-я набережная Семиковки']);
+  expect(one('набережная реки Исети').places.map(p => p.n)).toEqual(['Набережная реки Исети']);
+  expect(one('Набережная улица').places.map(p => p.n)).toEqual(['Набережная улица']);
+  expect(one('улица Красная Набережная').streets.map(s => s.n)).toEqual(['улица Красная Набережная']);
+});
+
+// «Парк, МКАД, 18-й километр», «Парк, Тоннель №5», «Сквер, Сквер Победы»: 62 places were named by a road that is not a street.
+test('a place without a name is named only by a real street nearby, never by a ring road, a bridge or a path', () => {
+  const sq: [number, number][] = [[55.75, 37.6], [55.75, 37.602], [55.7512, 37.602], [55.7512, 37.6], [55.75, 37.6]];
+  const park = way(5, { leisure: 'park' }, sq);
+  const ring = way(6, { highway: 'primary', name: 'МКАД, 18-й километр' }, [[55.7501, 37.599], [55.7511, 37.599]]);
+  const bridge = way(7, { highway: 'secondary', name: 'Кузнецкий мост' }, [[55.7499, 37.6], [55.7499, 37.602]]);
+  const street = way(8, { highway: 'residential', name: 'улица Мира' }, [[55.7525, 37.6], [55.7525, 37.602]]);
+  const named = (els: object[]) => collect(els as Parameters<typeof collect>[0]).places.filter(p => p.g).map(p => p.n);
+  expect(named([park, ring, bridge, street])).toEqual(['Сквер на улице Мира']);
+  expect(named([park, ring, bridge])).toEqual([]);
+});
+
 test('dropped: duplicates (ё = е), broken names, tiny or far unnamed spots, private gardens, centres that are not a ДК', () => {
   const names = file().places.map(p => p.n);
   expect(names.filter(n => /зел[её]ная роща/i.test(n))).toEqual(['Парк Зелёная роща']);
