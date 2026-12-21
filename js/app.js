@@ -4,6 +4,7 @@
 // Приоритеты P0 — из опроса 16 пользователей (декабрь 2026): поиск мам с фильтрами, статус видимости, запрос перед чатом.
 {
   const D = window.MR_DATA;
+  const R = window.MR_RULES; // правила, общие с сервером
   const GEO = window.MR_GEO;
   // Real places come from the district's OpenStreetMap file (data/places/). Without one the made-up places stay, as an example.
   // Demo moms and walks keep their slot (park, river…) so they can be moved into real places of any district.
@@ -114,8 +115,8 @@
   });
   // Ребёнок хранится как месяц и год рождения; диапазон для подбора считается на сегодня.
   const today = () => { const d = now(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  const ageMonths = c => { const d = now(); return (d.getFullYear() - c.y) * 12 + (d.getMonth() + 1 - c.m); };
-  const rangeOf = n => n < 3 ? D.ages[0] : n < 6 ? D.ages[1] : n < 12 ? D.ages[2] : n < 24 ? D.ages[3] : D.ages[4];
+  const ageMonths = c => R.ageMonths(c, now());
+  const rangeOf = R.rangeOf;
   const kidAgeText = c => {
     const n = ageMonths(c), y = Math.floor(n / 12), m = n % 12;
     const age = y ? `${y} ${plural(y, ['год', 'года', 'лет'])}${m ? ` ${m} мес` : ''}` : n ? `${n} мес` : 'до месяца';
@@ -167,6 +168,80 @@
   // The search text is not saved: it can hold a street.
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...S, filters: { ...S.filters, q: '' } })); } catch (e) { /* ignore */ } };
   syncKids(); save();
+
+  // ---------- Сервер ----------
+  // Прототип открыт с нашего сервера (server/): вход, подтверждение и анкета идут через API, сервер проверяет всё заново.
+  // На GitHub Pages сервера нет — прототип работает в браузере, как раньше. API.on решается при запуске по api/health.
+  const API = { on: false, dev: false, code: '' };
+  const CONSENT_V = '2026-12';
+  const api = async (method, path, body) => {
+    const res = await fetch('api/' + path, { method, credentials: 'same-origin', headers: body === undefined ? { accept: 'application/json' } : { accept: 'application/json', 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    let data = {};
+    try { data = await res.json(); } catch (e) { /* empty answer */ }
+    if (!res.ok) throw Object.assign(new Error(data.error || `http_${res.status}`), { status: res.status, code: data.error || '', data });
+    return data;
+  };
+  // Texts for the server's answers; the rules behind them are the prototype's own (js/rules.js).
+  const API_ERR = {
+    bad_phone: 'Введите номер мобильного: 10 цифр после +7',
+    sms_unavailable: 'Вход по SMS пока не подключён. Войдите через Госуслуги или попробуйте позже.',
+    code_wrong: 'Код не подошёл. Проверьте SMS или запросите новый код',
+    code_expired: 'Код устарел или попыток больше нет. Запросите новый код',
+    phone_taken: 'Этот номер уже привязан к другому аккаунту. Войдите с ним или укажите другой номер.',
+    same_phone: 'Это ваш текущий номер. Введите новый.',
+    verify_unavailable: 'Подтверждение пока не подключено. Попробуйте позже.',
+    signin: 'Войдите заново: сессия закончилась.',
+    interest_unsafe: 'Ссылки, номера телефонов и контакты в интересах нельзя — так мы бережём безопасность мам.',
+    about_unsafe: 'Без ссылок и номеров телефонов — так мы бережём безопасность мам.'
+  };
+  const apiErr = e => e && e.code === 'too_often'
+    ? `Слишком часто. Попробуйте через ${Math.max(1, Math.ceil((e.data.retryAfter || 60) / 60))} мин.`
+    : (e && API_ERR[e.code]) || (!e || !e.status || e.status >= 500 ? 'Сервер не отвечает. Проверьте интернет и попробуйте ещё раз.' : 'Не получилось сохранить. Попробуйте ещё раз.');
+  // What the server knows about the mom goes into S; tabs, filters, tips and the checklist stay in this browser.
+  const applyMe = me => {
+    const city = !me.city ? null : me.city.custom ? { name: me.city.name, region: '', custom: true } : cityRef(cityRec(me.city) || me.city);
+    Object.assign(S, {
+      meId: me.id, signedIn: true, phone: me.phone || '', name: me.name || '', verified: !!me.verifiedBy, verifyBy: me.verifiedBy || '',
+      verifiedAt: me.verifiedAt || '', consentAt: me.consentAt || '', city, district: me.district === undefined ? null : me.district,
+      area: me.area || '', children: me.children || [], interests: me.interests || [], times: me.times || [],
+      visibility: me.visibility === 'hidden' ? 'hidden' : 'plan', settings: { ...S.settings, ...(me.settings || {}) },
+      onboarded: !!me.onboarded, sub: { active: !!(me.sub && me.sub.active) }
+    });
+    syncKids();
+  };
+  // Signed out or deleted: nothing about the mom stays in the browser; screen settings do.
+  const signedOutLocal = () => {
+    const keep = { tips: S.tips, introSeen: S.introSeen, momsView: S.momsView, walkTab: S.walkTab, todoTab: S.todoTab };
+    S = Object.assign(fresh(), keep); save();
+  };
+  // The profile fields the server keeps. An empty list of children is not sent: the child step has not been passed yet.
+  const profileOut = () => ({
+    ...(S.city ? { city: S.city.custom ? { name: S.city.name, custom: true } : { id: S.city.id } } : {}),
+    district: S.district === undefined ? null : S.district,
+    ...(S.children.length ? { children: S.children } : {}),
+    interests: S.interests, times: S.times, visibility: S.visibility, settings: { invites: !!S.settings.invites, walkers: !!S.settings.walkers }
+  });
+  // Saves the profile on the server. false — not saved, the mom has been told why.
+  const pushProfile = async (extra = {}) => {
+    if (!API.on) return true;
+    try { applyMe((await api('PATCH', 'me', { ...profileOut(), ...extra })).me); save(); return true; }
+    catch (e) { if (e.status === 401) { signedOutLocal(); go('welcome'); } toast(apiErr(e)); return false; }
+  };
+  // This browser's Госуслуги account in development: the same one every time, so signing in again finds the profile.
+  const gosSub = () => {
+    try { let v = localStorage.getItem('mf-gos-sub'); if (!v) { v = 'dev-' + crypto.randomUUID(); localStorage.setItem('mf-gos-sub', v); } return v; }
+    catch (e) { return 'dev-' + Date.now(); }
+  };
+  const detectServer = async () => {
+    try {
+      const res = await fetch('api/health', { headers: { accept: 'application/json' } });
+      const h = res.ok ? await res.json() : null;
+      if (!h || h.ok !== true) return;
+      Object.assign(API, { on: true, dev: !!h.dev });
+      try { applyMe((await api('GET', 'me')).me); } catch (e) { if (S.signedIn || S.onboarded) signedOutLocal(); }
+      save();
+    } catch (e) { /* no server: the prototype works in the browser */ }
+  };
   let current = 'welcome';
   let draft = {};
   let aboutSnap = null;
@@ -180,7 +255,7 @@
   const liveOf = id => S.blocked.includes(id) ? null : D.walkingNow.find(w => w.mom === id) || null;
   // Интересы совпадают, если текст тот же или смысл тот же: общая тема из списка или общий корень слова у двух своих интересов.
   // В продукте сравнение по смыслу делает сервер; здесь — словарь тем, чтобы показать поведение.
-  const ikey = t => String(t).toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const ikey = R.ikey;
   const TOPICS = {
     'Долгие прогулки': ['прогул', 'гуля', 'ходьб', 'ходит', 'парк', 'лес', 'поход', 'пешк'],
     'Кофе с собой': ['кофе', 'кофей', 'чай', 'чаепит', 'капучин', 'латте'],
@@ -575,8 +650,7 @@
       <div class="wiz-why"><h2>Зачем этот шаг</h2><p>${why}</p></div>
       <p class="wiz-foot">${I.shield}<span>Только подтверждённые мамы с 18 лет. Без адреса и фото детей.</span></p>
     </aside><div class="wiz-main"><div class="scr wizard has-bar">${inner}</div></div></div>`;
-  const normPhone = v => { let d = String(v || '').replace(/\D/g, ''); if (d.length === 11 && /^[78]/.test(d)) d = d.slice(1); return d; };
-  const validPhone = v => /^9\d{9}$/.test(normPhone(v));
+  const { normPhone, validPhone } = R;
   const fmtPhone = d => d && d.length === 10 ? `+7 ${d.slice(0, 3)} ${d.slice(3, 6)}-${d.slice(6, 8)}-${d.slice(8)}` : '';
   const PHONE_ERR = 'Введите номер мобильного: 10 цифр после +7';
   V.login = () => auth('Номер нужен только для входа: другие мамы его не видят. Через Госуслуги вход и подтверждение профиля проходят за один шаг.', `
@@ -600,7 +674,7 @@
     <div class="field"><label for="sms">Код из SMS <span class="req" aria-hidden="true">*</span></label>
       <input id="sms" class="input code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="4" enterkeyhint="done" data-enter="code-check" data-req="sms-err" aria-required="true" aria-describedby="sms-err sms-hint">
       <p class="err" id="sms-err" hidden>Введите 4 цифры из SMS</p>
-      <p class="hint" id="sms-hint">В прототипе SMS не приходит. Введите 1234.</p></div>
+      <p class="hint" id="sms-hint">${API.on ? (API.code ? `Режим разработки: SMS не отправляется, код — ${API.code}.` : 'Код придёт в SMS в течение минуты.') : 'В прототипе SMS не приходит. Введите 1234.'}</p></div>
     <button class="back" data-act="code-resend" id="resend" disabled>Отправить код ещё раз через <span id="resend-s">60</span> с</button>
     ${barAct('code-edit', 'Изменить номер', '<button class="btn" data-act="code-check">Продолжить</button>')}`);
 
@@ -730,12 +804,11 @@
 
   // Свои интересы: до пяти, до 50 символов, без ссылок и номеров телефонов (их увидят другие мамы).
   // A tap ticks and unticks an own interest like any other. Unticked ones stay on screen (ownPool) until the mom leaves the step.
-  const OWN_MAX = 5, OWN_LEN = 50;
+  const { OWN_MAX, OWN_LEN } = R;
   let ownOpen = false, ownPool = [];
   const ownInterests = () => S.interests.filter(i => !D.interests.includes(i));
   const ownShown = () => [...new Set([...ownPool, ...ownInterests()])];
-  const UNSAFE = /(https?:|www\.|t\.me|@[a-z0-9_]|[a-zа-я0-9-]+\.(ru|рф|com|net|org|me|su|io|info|рус|online|site)(?![a-zа-я0-9]))/i;
-  const unsafeText = t => UNSAFE.test(t) || (t.match(/\d/g) || []).length >= 7;
+  const { unsafeText } = R;
   const interestsField = () => {
     const own = ownShown(), full = ownInterests().length >= OWN_MAX;
     return `<div class="field"><span class="lbl" id="interests-lbl">Что вам интересно <span class="opt">(необязательно)</span></span>
@@ -786,6 +859,7 @@
       <p class="hint">Так будет выглядеть окно сервиса. В прототипе входить в ${v.name} не нужно.</p>
       <p><b>MommyFlow</b> запрашивает:</p>
       <ul class="facts"><li>подтверждение, что ${v.proof};</li><li>имя;</li><li>пол и дату рождения — только для проверки, мы их не сохраняем${v.city ? ';' : '.'}</li>${v.city ? '<li>город из адреса — чтобы предложить его на следующем шаге. Улицу и дом не сохраняем.</li>' : ''}</ul>
+      ${API.on && API.dev ? `<div class="field"><label for="prov-name">Имя в ответе сервиса (режим разработки)</label><input id="prov-name" class="input" value="Ирина" maxlength="60" autocomplete="off"></div>` : ''}
       <div class="btns"><button class="btn" data-act="provider-allow" data-id="${id}">Разрешить</button><button class="btn ghost" data-act="provider-cancel">Отменить</button></div>
       <p class="lbl" style="margin-top:20px">Для прототипа: другой ответ сервиса</p>
       <div class="row-btns">${[['young', 'Показать отказ по возрасту'], ['male', 'Показать отказ по полу'], ['nodata', 'Показать ответ без пола и даты'], ['error', 'Показать сбой сервиса']].map(([c, l]) => `<button class="back" data-act="provider-demo" data-id="${id}" data-case="${c}">${l}</button>`).join('')}</div>`, '[data-act="provider-allow"]');
@@ -806,6 +880,7 @@
     return age < 18 ? 'age' : p.gender !== 'f' ? 'gender' : 'ok';
   };
   const verifyDone = (id, kase) => {
+    if (API.on) return verifyServer(id, kase);
     const v = D.verifiers.find(x => x.id === id), btn = document.querySelector('.sheet [data-act="provider-allow"]');
     document.querySelectorAll('.sheet button').forEach(b => { b.disabled = true; });
     if (btn) btn.textContent = 'Проверяем…';
@@ -827,6 +902,34 @@
       if (again) { go('profile'); return; }
       go(S.onboarded ? 'home' : nextStep() || 'about');
     });
+  };
+
+  // With the server: the service's answer is checked there («женщина, 18 лет и старше»); a refusal leaves nothing behind.
+  const verifyServer = async (id, kase) => {
+    const v = D.verifiers.find(x => x.id === id), btn = document.querySelector('.sheet [data-act="provider-allow"]');
+    const name = (document.getElementById('prov-name') || {}).value;
+    document.querySelectorAll('.sheet button').forEach(b => { b.disabled = true; });
+    if (btn) btn.textContent = 'Проверяем…';
+    const say = msg => { if (current === 'verify') { verifyMsg = msg; rerender('.verify-ways button'); } else toast(msg); };
+    const again = !!S.reverify;
+    try {
+      const gos = S.pending.provider === 'gos' && !S.signedIn;
+      const r = gos ? await api('POST', 'auth/gos', { consent: CONSENT_V, case: kase, name, sub: gosSub() })
+        : await api('POST', `verify/${id}`, { case: kase, name, again });
+      closeSheet(true);
+      applyMe(r.me); S.pending = {};
+      if (r.cityHint && !S.onboarded && !S.city) S.cityHint = { by: id, name: r.cityHint };
+      S.reverify = false; verifyMsg = ''; save();
+      toast(again ? `Профиль подтверждён ${v.via}. Имя: ${S.name}` : `Профиль подтверждён ${v.via}`);
+      go(again ? 'profile' : S.onboarded ? 'home' : nextStep() || 'about');
+    } catch (e) {
+      closeSheet(true);
+      if (e.code === 'refused' && !again) { refusedWhy = e.data.reason; signedOutLocal(); go('refused'); return; }
+      if (e.code === 'refused') return say('Подтверждение не прошло. Профиль и имя остались прежними.');
+      if (e.code === 'nodata') return say('Этот сервис не передал данные для проверки. Выберите другой способ.');
+      if (e.status === 502 || e.status >= 500 || !e.status) return say(`${v.name} сейчас не отвечает. Выберите другой способ или попробуйте позже.`);
+      return say(apiErr(e));
+    }
   };
 
   // Главная — Dashboard: one glance at each section, then leave to it. Nothing is edited here; the status opens its own sheet.
@@ -1333,7 +1436,7 @@
         <p class="hint" id="place-hint">Например, «Сквер у ДК» или «Площадка у фонтана». До ${PLACE_LEN} символов, без адресов, номеров домов и телефонов.</p>
         <p class="err" id="place-err" role="alert" hidden></p></div>
       <div class="btns"><button class="btn" data-act="place-add">Добавить место</button><button class="btn ghost" data-act="place-cancel">Отменить</button></div>`, '#place-name');
-  const PLACE_ADDR = /(^|[^а-яё])(ул\.|улиц|просп|пр-т|переул|пер\.|шоссе|бульв|б-р|д\.\s*\d|дом\s*\d|кв\.|квартир|подъезд|корп|стр\.\s*\d|строени|этаж)|\d+\s*[а-яё]?\s*[\/,]\s*\d/i;
+  const { PLACE_ADDR } = R;
   const placeBack = id => {
     const back = placeDraft && placeDraft.back; placeDraft = null;
     if (back === 'pick') { if (id) Object.assign(pick, { zone: id, pin: null }); pickSheet(); return; }
@@ -1342,9 +1445,9 @@
 
   // ---------- «Место встречи»: one picker for «Гуляю сейчас» and «Новая прогулка» ----------
   // The form keeps one row; the picker holds search, recent places, the scheme, the list of district places and a detail.
-  const DETAIL_LEN = 60;
+  const { DETAIL_LEN } = R;
   const DETAIL_ERR = 'Без адресов, номеров домов, ссылок и телефонов — так мы бережём безопасность мам. Напишите ориентир: «у главного входа».';
-  const detailBad = t => !!t && (unsafeText(t) || PLACE_ADDR.test(t));
+  const { detailBad } = R;
   const detailErr = (m, focus) => { const input = document.getElementById('pl-detail'), e = document.getElementById('pl-err'); e.textContent = m; e.hidden = false; input.setAttribute('aria-invalid', 'true'); if (focus) input.focus(); };
   const lastPlace = (forNew = false) => {
     const r = recentPlaces(forNew ? 'new' : 'walk')[0];
@@ -1513,6 +1616,21 @@
   const rerender = focusSel => { const y = scrollY(); render(); scrollToY(y); if (focusSel) document.querySelector(focusSel)?.focus({ preventScroll: true }); };
 
   // ---------- actions ----------
+  // Sign-in with the server: the code is sent and checked there.
+  const sendCode = async (input, phone, path, body, extra) => {
+    try { const r = await api('POST', path, body); API.code = r.dev || ''; S.pending = { phone, ...extra }; save(); go('code'); }
+    catch (e) { fieldErr(input, apiErr(e)); }
+  };
+  const checkCode = async (input, code) => {
+    const change = !!S.pending.change, had = !!S.phone;
+    try {
+      const r = change ? await api('POST', 'me/phone/confirm', { code }) : await api('POST', 'auth/check', { phone: S.pending.phone, code });
+      applyMe(r.me); S.pending = {}; API.code = ''; save();
+      if (change) { toast(had ? 'Номер изменён. Входите по новому номеру.' : 'Номер добавлен. Теперь можно входить и по SMS.'); go('profile'); return; }
+      go(S.onboarded ? 'home' : nextStep() || 'about');
+    } catch (e) { fieldErr(input, apiErr(e)); }
+  };
+
   const A = {
     'go': el => go(el.dataset.to),
     'toast-go': el => { toastRoot.innerHTML = ''; go(el.dataset.to); },
@@ -1526,11 +1644,15 @@
     'jump': el => (el.closest('details')?.removeAttribute('open'), document.getElementById(el.dataset.to))?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }),
     'reset': () => openSheet(`<h2 id="sheet-title">Сбросить данные прототипа?</h2><p>Удалятся ваш профиль, прогулки, отметки чек-листа и переписка в этом браузере. Вернуть их не получится.</p>
       <div class="btns">${cancelBtn}<button class="btn danger" data-act="reset-confirm">Сбросить данные</button></div>`, '#sheet-cancel', 'dialog'),
-    'logout': () => { Object.assign(S, { signedIn: false, pending: {} }); save(); go('welcome'); toast('Вы вышли из аккаунта'); },
+    'logout': async () => {
+      if (API.on) { try { await api('POST', 'auth/logout', {}); } catch (e) { /* signed out here anyway */ } signedOutLocal(); go('welcome'); toast('Вы вышли из аккаунта'); return; }
+      Object.assign(S, { signedIn: false, pending: {} }); save(); go('welcome'); toast('Вы вышли из аккаунта');
+    },
     'delete-account': () => openSheet(`<h2 id="sheet-title">Удалить аккаунт и все данные?</h2><p>Удалятся профиль, номер телефона, отметка о подтверждении, данные о ребёнке, прогулки и переписка. Мамы из ваших чатов больше не увидят ваш профиль.</p>
       <p>Копии на сервере удалим не позже чем через 30 дней, как требует закон. Отменить удаление нельзя.</p>
       <div class="btns">${cancelBtn}<button class="btn danger" data-act="delete-confirm">Удалить аккаунт</button></div>`, '#sheet-cancel', 'dialog'),
-    'delete-confirm': () => {
+    'delete-confirm': async () => {
+      if (API.on) { try { await api('DELETE', 'me'); } catch (e) { if (e.status !== 401) { toast(apiErr(e)); return; } } }
       timers.forEach(clearTimeout); timers.length = 0;
       try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
       S = fresh(); draft = {}; closeSheet(true); toastRoot.innerHTML = '';
@@ -1546,11 +1668,13 @@
       const input = document.getElementById('phone'), d = normPhone(input.value);
       if (!validPhone(d)) return fieldErr(input, PHONE_ERR);
       // Nothing about the account is told before the SMS code proves the number (no hint that a number is taken).
+      if (API.on) return sendCode(input, d, 'auth/code', { phone: d }, {});
       S.pending = { phone: d }; save(); go('code');
     },
     'code-check': () => {
       const input = document.getElementById('sms'), v = input.value.replace(/\D/g, '');
       if (v.length !== 4) return fieldErr(input, 'Введите 4 цифры из SMS');
+      if (API.on) return checkCode(input, v);
       if (v !== '1234') return fieldErr(input, 'Код не подошёл. Проверьте SMS или запросите новый код');
       if (S.pending.change) {
         const had = !!S.phone; S.phone = S.pending.phone; S.pending = {}; save();
@@ -1562,18 +1686,28 @@
       S.phone = S.pending.phone; S.pending = {}; S.signedIn = true; save();
       go(S.onboarded ? 'home' : nextStep() || 'about');
     },
-    'code-resend': () => { toast('Отправили новый код. В прототипе это снова 1234'); startResend(); document.getElementById('sms')?.focus(); },
+    'code-resend': async () => {
+      if (API.on) {
+        try { const r = await api('POST', S.pending.change ? 'me/phone' : 'auth/code', { phone: S.pending.phone }); API.code = r.dev || ''; toast('Отправили новый код'); rerender('#sms'); startResend(); }
+        catch (e) { toast(apiErr(e)); }
+        return;
+      }
+      toast('Отправили новый код. В прототипе это снова 1234'); startResend(); document.getElementById('sms')?.focus();
+    },
     'code-edit': () => go(S.pending.change ? 'phone' : 'login'),
     'phone-send': () => {
       const input = document.getElementById('phone'), d = normPhone(input.value);
       if (!validPhone(d)) return fieldErr(input, PHONE_ERR);
       if (d === S.phone) return fieldErr(input, 'Это ваш текущий номер. Введите новый.');
+      if (API.on) return sendCode(input, d, 'me/phone', { phone: d }, { change: true });
       S.pending = { phone: d, change: true }; save(); go('code');
     },
-    'consent-next': () => {
+    'consent-next': async () => {
       const box = document.getElementById('consent-ok');
       if (!box.checked) { document.getElementById('consent-err').hidden = false; box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
-      S.consentAt = today(); save();
+      // With the server: the consent is kept on the server; for Госуслуги it goes along with the sign-in.
+      if (API.on && S.signedIn) { try { applyMe((await api('POST', 'me/consent', { version: CONSENT_V })).me); } catch (e) { toast(apiErr(e)); return; } }
+      S.consentAt = S.consentAt || today(); save();
       if (S.pending.provider) { providerSheet(S.pending.provider); return; }
       go(nextStep() || 'about');
     },
@@ -1606,7 +1740,7 @@
       } catch (e) { fail(); }
     },
     'district-clear': () => { const q = document.getElementById('district-q'); q.value = ''; filterDistricts(''); q.focus(); },
-    'area-next': () => {
+    'area-next': async () => {
       const pick = document.querySelector('input[name="district"]:checked');
       if (!pick) {
         document.getElementById('district-err').hidden = false;
@@ -1615,6 +1749,7 @@
         return;
       }
       setDistrict(pick.value); save();
+      if (!(await pushProfile())) return;
       if (S.onboarded) { toast('Район сохранён'); go('home'); } else go('child');
     },
     'child-add': () => { draftKids.push({ a: '', sex: '' }); rerender(); document.getElementById(`kid-a-${draftKids.length - 1}`)?.focus(); },
@@ -1624,12 +1759,14 @@
       el.closest('.chips').querySelectorAll('.chip').forEach(b => { const on = b.dataset.v === k.sex; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     },
     'child-cancel': () => { draftKids = null; go('profile'); },
-    'child-next': () => {
+    'child-next': async () => {
       const err = document.getElementById('kids-err');
       const fail = (i, text) => { err.textContent = text; err.hidden = false; const el = document.getElementById(`kid-a-${i}`); el.setAttribute('aria-invalid', 'true'); el.focus(); };
       const i = draftKids.findIndex(c => c.a === '' || c.a == null);
       if (i >= 0) return fail(i, draftKids.length > 1 ? `Укажите возраст малыша: ребёнок ${i + 1}` : 'Укажите возраст малыша');
-      S.children = draftKids.map(c => Object.assign(bornFor(+c.a), c.sex ? { sex: c.sex } : {})); draftKids = null; syncKids(); save();
+      S.children = draftKids.map(c => Object.assign(bornFor(+c.a), c.sex ? { sex: c.sex } : {})); syncKids(); save();
+      if (!(await pushProfile())) return;
+      draftKids = null;
       if (S.onboarded) { toast('Сохранено'); go('profile'); } else go('about');
     },
     'interest-new': () => { ownOpen = true; rerender('#own-int'); },
@@ -1664,9 +1801,11 @@
     },
     'time': el => { const v = el.dataset.v; S.times = S.times.includes(v) ? S.times.filter(x => x !== v) : S.times.concat(v); el.classList.toggle('on'); el.setAttribute('aria-pressed', S.times.includes(v)); save(); },
     'about-cancel': () => { if (aboutSnap) Object.assign(S, aboutSnap); aboutSnap = null; save(); go('profile'); },
-    'about-next': () => {
+    'about-next': async () => {
+      const first = !S.onboarded;
+      if (!(await pushProfile(first ? { onboarded: true } : {}))) return;
       aboutSnap = null; save();
-      if (S.onboarded) { toast('Изменения сохранены'); go('profile'); } else { S.onboarded = true; save(); go('home'); }
+      if (!first) { toast('Изменения сохранены'); go('profile'); } else { S.onboarded = true; save(); go('home'); }
     },
     'verify-start': el => { verifyMsg = ''; providerSheet(el.dataset.id); },
     'name-info': () => openSheet(`<h2 id="sheet-title">Имя из ${nameSrc(S.verifyBy)}</h2>
@@ -1738,8 +1877,16 @@
     },
     'pl-house-pick': el => { const h = GEO.addrExact(G, pick.street, el.dataset.n); if (h) setAddr(h); },
     'sub-open': el => { subBack = el.dataset.back || null; if (subBack === 'pick' && pick) pickKeep(); subSheet(); },
-    'sub-on': () => { S.sub = { active: true, since: Date.now() }; save(); toast('Подписка оформлена. Это демо: без оплаты.'); subReturn(); },
-    'sub-off': () => { S.sub = { active: false }; save(); toast('Подписка отключена.'); subReturn(); },
+    'sub-on': async () => {
+      if (API.on) { try { applyMe((await api('POST', 'dev/sub', { on: true })).me); } catch (e) { toast(apiErr(e)); return; } }
+      else S.sub = { active: true, since: Date.now() };
+      save(); toast('Подписка оформлена. Это демо: без оплаты.'); subReturn();
+    },
+    'sub-off': async () => {
+      if (API.on) { try { applyMe((await api('POST', 'dev/sub', { on: false })).me); } catch (e) { toast(apiErr(e)); return; } }
+      else S.sub = { active: false };
+      save(); toast('Подписка отключена.'); subReturn();
+    },
     'sub-close': () => subReturn(),
     'pl-name': () => { pickKeep(); placeDraft = { back: 'pick', x: pick.pin.x, y: pick.pin.y, name: '' }; placeSheet(); },
     'pl-cancel': () => pickBack(),
@@ -1804,6 +1951,7 @@
       const was = !!S.walking;
       if (S.walking) { S.walking = null; if (S.answered) S.meetAsk = 'anya'; }
       S.visibility = v; save();
+      if (S.onboarded) pushProfile();
       if (el.closest('.sheet')) { closeSheet(true); rerender('[data-act="status"]'); }
       else if (was || S.onboarded) rerender(`[data-act="set-vis"][data-v="${v}"]`);
       else el.parentElement.querySelectorAll('.vis').forEach(b => { const on = b === el; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
@@ -1999,7 +2147,7 @@
       closeSheet(true); go('chat-' + id);
     },
     'todo': el => { const id = el.dataset.id; S.done[id] = !S.done[id]; save(); const y = scrollY(); render(); scrollToY(y); document.querySelector(`[data-act="todo"][data-id="${id}"]`)?.focus({ preventScroll: true }); },
-    'setting': el => { const k = el.dataset.k; S.settings[k] = !S.settings[k]; el.setAttribute('aria-checked', S.settings[k]); save(); },
+    'setting': el => { const k = el.dataset.k; S.settings[k] = !S.settings[k]; el.setAttribute('aria-checked', S.settings[k]); save(); pushProfile(); },
     'rules': () => openSheet(`<h2 id="sheet-title">Правила сообщества</h2><p>Коротко о том, что делает приложение безопасным.</p>
       <div class="group">
       <div class="row"><span class="grow"><h3>Только подтверждённые мамы</h3><p>Каждый профиль подтверждён через Госуслуги, MAX или банк.</p></span></div>
@@ -2033,7 +2181,7 @@
   };
 
 
-  const ADDRESS = /(кв\.|квартир|подъезд|этаж|домофон|\bдом\s*\d)/i;
+  const { ADDRESS } = R;
   // The first message after «Присоединиться» is what says she is coming: then the demo answer and «встретились?».
   const joinSent = id => {
     S.joinIntent = S.joinIntent.filter(x => x !== id);
@@ -2213,8 +2361,10 @@
     if (S.walking && Date.now() > S.walking.until) { S.walking = null; if (S.answered) S.meetAsk = 'anya'; save(); if (['home', 'moms'].includes(current) && !sheetRoot.innerHTML) render(); }
   };
   tick(); setInterval(tick, 30000);
-  // The first screen waits for the district's places (a small file from the same site), at most 2.5 s.
-  const firstGeo = loadGeo();
-  Promise.race([firstGeo, new Promise(r => setTimeout(r, 2500))]).then(() => { booted = true; route(); });
-  firstGeo.then(ok => { if (ok && booted && !sheetRoot.innerHTML) rerender(); });
+  // The first screen waits for the server's answer about the mom (when opened from it) and the district's places, at most 2.5 s.
+  detectServer().then(() => {
+    const firstGeo = loadGeo();
+    Promise.race([firstGeo, new Promise(r => setTimeout(r, 2500))]).then(() => { booted = true; route(); });
+    firstGeo.then(ok => { if (ok && booted && !sheetRoot.innerHTML) rerender(); });
+  });
 }
