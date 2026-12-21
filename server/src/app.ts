@@ -8,6 +8,9 @@ import { devSms, noSms, type Sms } from './sms';
 import { authRoutes, COOKIE, currentUser } from './auth';
 import { verifyRoutes } from './verify';
 import { profileRoutes } from './profile';
+import { nearbyRoutes, tell } from './nearby';
+import { Live, type LiveData } from './live';
+import type { Server } from 'bun';
 
 export const SITE_DIR = join(import.meta.dir, '..', '..');
 // Наружу отдаются только файлы прототипа нужных типов — не .git, не server/, не документы и заметки рядом с иконками.
@@ -27,10 +30,10 @@ export type Config = {
 export type User = Record<string, any> & { id: string };
 
 export type Ctx = {
-  req: Request; url: URL; params: Record<string, string>; sql: SQL; cfg: Config; ip: string; limits: Limits;
+  req: Request; url: URL; params: Record<string, string>; sql: SQL; cfg: Config; ip: string; limits: Limits; siteDir: string; live?: Live;
   user: User | null; tokenHash?: Buffer;
   body(): Promise<Record<string, unknown>>;
-  changed?: (user: User | null, id?: string) => void; // профиль изменился: живые обновления (шаг 2)
+  changed?: (user: User) => void; // профиль изменился или удалён: мамы её города перезапрашивают список
 };
 
 // [method, path with :params, who may call, handler]. none — все; user — вошла; verified — согласие и подтверждение;
@@ -78,8 +81,8 @@ const randomSecret = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32)
 export function createApp({ sql, siteDir = SITE_DIR, cfg = {}, routes: extra = [] }: { sql: SQL; siteDir?: string; cfg?: Partial<Config>; routes?: RouteDef[] }) {
   const config: Config = { dev: false, secret: randomSecret(), now: () => new Date(), ...cfg, sms: cfg.sms ?? (cfg.dev ? devSms : noSms) };
   const limits = new Limits(config.now);
-  const routes = [...baseRoutes, ...authRoutes, ...verifyRoutes, ...profileRoutes, ...extra].map(compile);
-  const hooks: { changed?: Ctx['changed'] } = {};
+  const routes = [...baseRoutes, ...authRoutes, ...verifyRoutes, ...profileRoutes, ...nearbyRoutes, ...extra].map(compile);
+  const live = new Live();
 
   async function api(req: Request, url: URL, ip: string): Promise<Response> {
     const matching = routes.filter(r => r.re.test(url.pathname));
@@ -89,11 +92,11 @@ export function createApp({ sql, siteDir = SITE_DIR, cfg = {}, routes: extra = [
     const m = url.pathname.match(route.re)!;
     let parsed: Promise<Record<string, unknown>> | null = null;
     const ctx: Ctx = {
-      req, url, sql, cfg: config, ip, limits, user: null,
+      req, url, sql, cfg: config, ip, limits, siteDir, live, user: null,
       params: Object.fromEntries(route.keys.map((k, i) => [k, m[i + 1]])),
-      body: () => (parsed ??= readJson(req)),
-      changed: (u, id) => hooks.changed?.(u, id)
+      body: () => (parsed ??= readJson(req))
     };
+    ctx.changed = u => { tell(ctx, u, 'moms').catch(() => {}); };
     // A change sent by a browser must come from our own page: another site cannot use the mom's cookie.
     // Browsers always send Origin with such requests; the mobile app sends none and carries no cookie.
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -120,10 +123,24 @@ export function createApp({ sql, siteDir = SITE_DIR, cfg = {}, routes: extra = [
     }
   }
 
+  // WebSocket /api/live: only for a signed-in mom with a finished profile, only from our own page.
+  async function upgrade(req: Request, url: URL, ip: string, server: Server<LiveData>): Promise<Response | undefined> {
+    const own = config.origin ?? `${url.protocol}//${req.headers.get('host') ?? url.host}`;
+    const origin = req.headers.get('origin');
+    if (origin !== null && origin !== own) return json({ error: 'bad_origin' }, 403);
+    const ctx = { req, url, sql, cfg: config, ip, limits, siteDir, live, user: null, params: {}, body: async () => ({}) } as Ctx;
+    const user = await currentUser(ctx);
+    if (!user) return json({ error: 'signin' }, 401);
+    if (!user.onboarded) return json({ error: 'not_onboarded' }, 403);
+    if (server.upgrade(req, { data: { user: user.id } })) return undefined;
+    return json({ error: 'upgrade_failed' }, 400);
+  }
+
   return {
-    cfg: config, limits, hooks,
-    async fetch(req: Request, ip = ''): Promise<Response> {
+    cfg: config, limits, live, websocket: live.handlers,
+    async fetch(req: Request, ip = '', server?: Server<LiveData>): Promise<Response | undefined> {
       const url = new URL(req.url);
+      if (url.pathname === '/api/live' && server && req.headers.get('upgrade')?.toLowerCase() === 'websocket') return upgrade(req, url, ip, server);
       if (!url.pathname.startsWith('/api/')) {
         return req.method === 'GET' || req.method === 'HEAD' ? serveFile(url.pathname, siteDir) : new Response(null, { status: 405, headers: { allow: 'GET' } });
       }

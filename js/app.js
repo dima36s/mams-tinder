@@ -36,6 +36,10 @@
   const now = () => new Date();
   const hhmm = d => d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
   const momById = id => D.moms.find(m => m.id === id);
+  // Where a walking mom is now: the server says it; in the demo she walks at her usual place.
+  const walkZone = w => w.zone !== undefined ? w.zone : (momById(w.mom) || {}).zone;
+  // A place's name, or '' when the place is not on this district's scheme (a mom from the server may have none).
+  const zoneName = id => { if (!id) return ''; const z = D.zones.concat(S.places).find(x => x.id === id); return z ? z.name : ''; };
   // Places of the district: the set zones plus places moms added (yours are in S.places). Reported ones are hidden for you.
   const subActive = () => !!(S.sub && S.sub.active);
   const placeKey = () => S.district || (S.city && S.city.id) || '';
@@ -52,7 +56,7 @@
   const placeKind = z => {
     const kind = z.kind && !ikey(z.name).startsWith(ikey(z.kind)) ? z.kind : '';
     const who = z.by === 'me' ? 'добавили вы' : z.by ? `назвала ${(momById(z.by) || {}).name || 'мама района'}` : '';
-    const n = D.walkingNow.filter(w => !S.blocked.includes(w.mom) && momById(w.mom) && momById(w.mom).zone === z.id).length;
+    const n = D.walkingNow.filter(w => !S.blocked.includes(w.mom) && momById(w.mom) && walkZone(w) === z.id).length;
     const live = n ? `сейчас ${plural(n, ['гуляет', 'гуляют', 'гуляют'])} ${n} ${plural(n, ['мама', 'мамы', 'мам'])}` : '';
     const s = [kind, who, live].filter(Boolean).join(' · ');
     return s && s.charAt(0).toUpperCase() + s.slice(1);
@@ -211,8 +215,11 @@
   };
   // Signed out or deleted: nothing about the mom stays in the browser; screen settings do.
   const signedOutLocal = () => {
+    if (typeof liveClose === 'function') liveClose();
     const keep = { tips: S.tips, introSeen: S.introSeen, momsView: S.momsView, walkTab: S.walkTab, todoTab: S.todoTab };
-    S = Object.assign(fresh(), keep); save();
+    S = Object.assign(fresh(), keep);
+    if (API.on) noDemo();
+    save();
   };
   // The profile fields the server keeps. An empty list of children is not sent: the child step has not been passed yet.
   const profileOut = () => ({
@@ -232,12 +239,85 @@
     try { let v = localStorage.getItem('mf-gos-sub'); if (!v) { v = 'dev-' + crypto.randomUUID(); localStorage.setItem('mf-gos-sub', v); } return v; }
     catch (e) { return 'dev-' + Date.now(); }
   };
+  // ---------- «Рядом» с сервера: мамы, кто гуляет, блокировки ----------
+  // With the server there are no demo moms, walks or chats: everything about other moms comes from it.
+  const noDemo = () => {
+    D.moms = []; D.walkingNow = []; D.walks = []; D.chats = {}; D.requestsIn = [];
+    Object.assign(S, { going: [], contacts: [], chats: {}, unread: {}, requestsIn: [], requestsOut: {}, joined: [], meetAsk: null, answered: false, myWalks: [] });
+  };
+  const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  const sinceText = ym => {
+    const [y, m] = String(ym || '').split('-').map(Number);
+    if (!y || !m) return '';
+    return `с ${MONTHS_GEN[m - 1]}${y !== now().getFullYear() ? ` ${y}` : ''}`;
+  };
+  const hueOf = id => { let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+  const KID_NOTE = { boy: 'сын', girl: 'дочь' };
+  const knownZone = id => !!id && (D.zones.some(z => z.id === id) || S.places.some(p => p.id === id));
+  // A mom from the server in the shape the screens know: name cases for «Позвать Аню», the child's age range only.
+  const momFrom = u => {
+    const c = R.cases(u.name);
+    const kidNote = (u.kids || []).map(k => (k.sex ? `${KID_NOTE[k.sex]}, ` : '') + k.range).join(' и ') || 'малыш';
+    return { id: u.id, name: c.name, gen: c.gen, dat: c.dat, acc: c.acc, ins: c.ins, kid: ((u.kids || [])[0] || {}).range || '', kidNote,
+      zone: knownZone(u.zone) ? u.zone : null, hue: hueOf(u.id), about: u.about || '', interests: u.interests || [], times: u.times || [],
+      walks: 0, since: sinceText(u.since), near: !!u.near };
+  };
+  // Where another mom walks now: a place of this scheme, or her area shown as «Двор» (never her point), or nothing.
+  const walkerFrom = (x, areas) => {
+    let zone = knownZone(x.zone) ? x.zone : null;
+    if (!zone && x.area && G && x.scheme === G.id) { zone = `area-${x.mom}`; areas.push({ id: zone, name: 'Двор', kind: 'point', x: x.area.x, y: x.area.y, area: true }); }
+    return { mom: x.mom, zone, ago: x.ago, left: x.left, note: x.note || '' };
+  };
+  const walkingFrom = mine => mine ? { zone: mine.zone, pin: mine.pin, detail: mine.detail || '', note: mine.note || '', until: mine.until } : null;
+  let nearbyJob = null, blockedNames = {};
+  const syncNearby = () => {
+    if (!API.on || !S.onboarded) return Promise.resolve(false);
+    nearbyJob ??= (async () => {
+      try {
+        const [m, w, b] = await Promise.all([api('GET', 'moms'), api('GET', 'walking'), api('GET', 'blocks')]);
+        const areas = [];
+        D.zones = D.zones.filter(z => !z.area);
+        D.moms = m.moms.map(momFrom);
+        D.walkingNow = w.walking.map(x => walkerFrom(x, areas)).filter(x => momById(x.mom));
+        D.zones = D.zones.concat(areas);
+        S.blocked = b.blocked.map(x => x.id); blockedNames = Object.fromEntries(b.blocked.map(x => [x.id, x.name]));
+        S.walking = walkingFrom(w.mine); save();
+        return true;
+      } catch (e) { if (e.status === 401) { liveClose(); signedOutLocal(); go('welcome'); } return false; }
+      finally { nearbyJob = null; }
+    })();
+    return nearbyJob;
+  };
+  // Live updates: the server only says what changed; the app asks again, and the server checks who may see what.
+  let ws = null, wsTry = 0, wsWait = null, liveTimer = null;
+  const LIVE_SCREENS = ['home', 'moms'];
+  const onLive = () => {
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(async () => {
+      if (!(await syncNearby())) return;
+      if (!sheetRoot.innerHTML && (LIVE_SCREENS.includes(current) || current.startsWith('mom-'))) rerender();
+    }, 300);
+  };
+  const liveConnect = () => {
+    if (!API.on || !S.onboarded || ws) return;
+    clearTimeout(wsWait);
+    try { ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${location.pathname.replace(/[^/]*$/, '')}api/live`); }
+    catch (e) { ws = null; return; }
+    ws.onopen = () => { wsTry = 0; };
+    ws.onmessage = () => onLive();
+    ws.onclose = () => { ws = null; if (API.on && S.onboarded && S.signedIn) wsWait = setTimeout(liveConnect, Math.min(30000, 1000 * 2 ** wsTry++)); };
+  };
+  const liveClose = () => { clearTimeout(wsWait); if (ws) { const w = ws; ws = null; w.onclose = null; w.close(); } };
+  // After signing in, finishing the profile or opening the app: other moms and live updates.
+  const afterSignIn = async () => { if (!API.on || !S.onboarded) return; await syncNearby(); liveConnect(); };
+
   const detectServer = async () => {
     try {
       const res = await fetch('api/health', { headers: { accept: 'application/json' } });
       const h = res.ok ? await res.json() : null;
       if (!h || h.ok !== true) return;
       Object.assign(API, { on: true, dev: !!h.dev });
+      noDemo();
       try { applyMe((await api('GET', 'me')).me); } catch (e) { if (S.signedIn || S.onboarded) signedOutLocal(); }
       save();
     } catch (e) { /* no server: the prototype works in the browser */ }
@@ -304,7 +384,7 @@
         : (!!liveOf(b.id) - !!liveOf(a.id)) || (matches(b) - matches(a)) || (common(b).length - common(a).length));
   };
   // Metres from the street or place in the search to the mom's usual place.
-  const nearM = m => { const z = zoneById(m.zone); return GEO.distM(geoK(), near.pts, z.x, z.y); };
+  const nearM = m => { const z = m.zone && zoneName(m.zone) ? zoneById(m.zone) : null; return z ? GEO.distM(geoK(), near.pts, z.x, z.y) : Infinity; };
   const cityName = () => S.city ? S.city.name : '';
   const region = () => S.city && S.city.region ? S.city.region : '';
   const allWalks = () => D.walks.concat(S.myWalks).filter(w => !S.blocked.includes(w.host));
@@ -382,7 +462,7 @@
   // The scheme is another view of the same list, so the same search and filters apply.
   const zoneCounts = () => {
     const counts = {}, shown = new Set(momsFiltered().map(m => m.id));
-    D.walkingNow.filter(w => shown.has(w.mom)).forEach(w => { const z = momById(w.mom).zone; counts[z] = (counts[z] || 0) + 1; });
+    D.walkingNow.filter(w => shown.has(w.mom)).forEach(w => { const z = walkZone(w); if (z) counts[z] = (counts[z] || 0) + 1; });
     if (S.walking && S.walking.zone) counts[S.walking.zone] = (counts[S.walking.zone] || 0) + 1;
     return counts;
   };
@@ -524,14 +604,18 @@
   // Short navigation hints from the survey's P0: shown until the person hides them.
   const tip = (id, title, text) => S.tips[id] ? '' : `<div class="tip" role="note">${I.info}<div class="grow"><b>${title}.</b> ${text}</div><button class="btn sm ghost" data-act="tip-ok" data-id="${id}">Скрыть подсказку</button></div>`;
   const lc = t => t.charAt(0).toLowerCase() + t.slice(1);
+  const usualLine = m => {
+    const z = zoneName(m.zone), t = m.times.join(', ').toLowerCase();
+    return `${m.kidNote}.${z ? ` Обычно: ${lc(z)}${t ? `, ${t}` : ''}` : t ? ` Гуляет ${t}` : ''}`;
+  };
   const momRow = m => {
     const live = liveOf(m.id), same = matches(m), both = common(m), rel = relation(m.id);
     // Every filter has a visible value in the row: age (kidNote), place and time, district, interests.
     const ints = m.interests.map(x => x.toLowerCase()).join(', ');
     return `<a class="row link" href="#mom-${m.id}">${ava(m.name, m.hue)}<span class="grow"><h3>${esc(m.name)}${live ? ` ${walkMark}` : ''}</h3>
-      <p>${esc(m.kidNote)}. Обычно: ${esc(lc(zoneById(m.zone).name))}, ${esc(m.times.join(', ').toLowerCase())}${m.near ? '. Соседний район' : ''}</p>
+      <p>${esc(usualLine(m))}${m.near ? '. Соседний район' : ''}</p>
       ${rel === 'in' ? '<p class="match">Хочет познакомиться с вами</p>' : rel === 'out' ? '<p>Запрос отправлен, ждём ответа</p>' : ''}
-      ${live ? `<p class="live-line">Гуляет сейчас: ${esc(zoneById(m.zone).name)}, ещё ${live.left} мин</p>` : ''}
+      ${live ? `<p class="live-line">Гуляет сейчас${zoneName(walkZone(live)) ? `: ${esc(zoneName(walkZone(live)))}` : ''}, ещё ${live.left} мин</p>` : ''}
       ${near ? `<p class="near-line">${GEO.say(nearM(m))} от ${near.kind === 'street' ? 'выбранной улицы' : 'выбранного места'}</p>` : ''}
       <p>Интересы: ${esc(ints)}</p>
       ${same || both.length ? `<p class="match">Общее с вами: ${esc([same ? `дети ${m.kid}` : '', both.length ? `${both.length} ${plural(both.length, ['интерес', 'интереса', 'интересов'])}` : ''].filter(Boolean).join(', '))}</p>` : ''}</span>${chev}</a>`;
@@ -539,7 +623,7 @@
 
   const chatTitle = id => {
     if (id.startsWith('g-')) { const w = allWalks().find(x => 'g-' + x.id === id); return { title: w ? w.title : 'Прогулка', sub: 'Чат прогулки', to: 'в чат прогулки', hue: 45 }; }
-    const m = momById(id); return { title: m ? m.name : 'Мама', sub: m ? `${m.kidNote}, ${zoneById(m.zone).name}` : '', to: m ? 'для ' + m.gen : '', hue: m ? m.hue : 0 };
+    const m = momById(id); return { title: m ? m.name : 'Мама', sub: m ? [m.kidNote, zoneName(m.zone)].filter(Boolean).join(', ') : '', to: m ? 'для ' + m.gen : '', hue: m ? m.hue : 0 };
   };
   const groupPic = `<span class="ava" style="--ab:var(--pine-soft);--af:var(--pine)" aria-hidden="true">${I.walks}</span>`;
 
@@ -920,6 +1004,7 @@
       applyMe(r.me); S.pending = {};
       if (r.cityHint && !S.onboarded && !S.city) S.cityHint = { by: id, name: r.cityHint };
       S.reverify = false; verifyMsg = ''; save();
+      await loadGeo(); await afterSignIn();
       toast(again ? `Профиль подтверждён ${v.via}. Имя: ${S.name}` : `Профиль подтверждён ${v.via}`);
       go(again ? 'profile' : S.onboarded ? 'home' : nextStep() || 'about');
     } catch (e) {
@@ -1192,7 +1277,7 @@
     <div class="group">
       <button class="row link" data-act="rules" aria-haspopup="dialog"><span class="grow"><h3>Правила сообщества</h3><p>Что можно и чего нельзя в приложении</p></span>${chev}</button>
       <button class="row link" data-act="meet-rules" aria-haspopup="dialog"><span class="grow"><h3>Как безопасно встретиться</h3><p>Пять правил перед первой прогулкой</p></span>${chev}</button>
-      <div class="row"><span class="grow"><h3>Заблокированные</h3><p>${S.blocked.length ? S.blocked.map(id => esc(momById(id).name)).join(', ') : 'Никого'}</p></span>${S.blocked.length ? '<button class="btn sm ghost" data-act="unblock">Разблокировать всех</button>' : ''}</div>
+      <div class="row"><span class="grow"><h3>Заблокированные</h3><p>${S.blocked.length ? S.blocked.map(id => esc((momById(id) || {}).name || blockedNames[id] || 'мама')).join(', ') : 'Никого'}</p></span>${S.blocked.length ? '<button class="btn sm ghost" data-act="unblock">Разблокировать всех</button>' : ''}</div>
     </div>
     <h2 class="sec" id="set-help">Помощь</h2>
     <div class="group"><button class="row link" data-act="intro-again" aria-haspopup="dialog"><span class="grow"><h3>Как пользоваться приложением</h3><p>Три коротких подсказки и подсказки в разделах заново</p></span>${chev}</button></div>
@@ -1213,9 +1298,9 @@
       <div class="top"><a class="back" href="#moms">${I.back}Поблизости</a>${iconBtn('mom-menu', 'Показать действия', I.dots, `data-id="${m.id}" aria-haspopup="dialog"`, 'tip-end')}</div>
       <div class="mom-grid"><section class="mom-card-lg" aria-label="Профиль">
       <div class="mom-hero">${ava(m.name, m.hue, 'lg')}<h1>${esc(m.name)}${liveOf(m.id) ? ` ${walkMark}` : ''}</h1>
-        <p>${esc(m.kidNote.charAt(0).toUpperCase() + m.kidNote.slice(1))}. Обычно гуляет: ${esc(zoneById(m.zone).name)}.</p>
-        <p>${m.walks} ${plural(m.walks, ['прогулка', 'прогулки', 'прогулок'])}, в приложении ${esc(m.since)}</p></div>
-      ${live ? `<div class="panel now" style="margin:16px 0 0"><h3>Гуляет сейчас: ${esc(zoneById(m.zone).name)}</h3><p>Ещё ${live.left} мин. ${esc(live.note)}</p>
+        <p>${esc(m.kidNote.charAt(0).toUpperCase() + m.kidNote.slice(1))}.${zoneName(m.zone) ? ` Обычно гуляет: ${esc(zoneName(m.zone))}.` : ''}</p>
+        <p>${m.walks ? `${m.walks} ${plural(m.walks, ['прогулка', 'прогулки', 'прогулок'])}, в приложении` : 'В приложении'} ${esc(m.since)}</p></div>
+      ${live ? `<div class="panel now" style="margin:16px 0 0"><h3>Гуляет сейчас${zoneName(walkZone(live)) ? `: ${esc(zoneName(walkZone(live)))}` : ''}</h3><p>Ещё ${live.left} мин. ${esc(live.note)}</p>
         <div class="row-btns">${rel === 'contact' ? `<button class="btn sm ${S.joined.includes(m.id) ? 'ghost' : ''}" data-act="join-now" data-id="${m.id}">${S.joined.includes(m.id) ? 'Отменить' : 'Присоединиться'}</button>` : rel === 'none' ? `<button class="btn sm" data-act="join-now" data-id="${m.id}">Попроситься присоединиться</button>` : ''}</div></div>` : ''}
       ${rel === 'contact' ? `<div class="row-btns" style="margin-top:16px"><button class="btn" style="flex:1" data-act="invite-walk" data-id="${m.id}" aria-haspopup="dialog">Позвать гулять</button><a class="btn ghost" style="flex:1" href="#chat-${m.id}">Написать</a></div>`
         : rel === 'out' ? `<div class="note" style="margin-top:16px">${I.info}<div class="grow">Запрос отправлен. Когда ${esc(m.name)} его примет, откроется чат.<button class="btn sm ghost" data-act="req-cancel" data-id="${m.id}">Отменить запрос</button></div></div>`
@@ -1416,7 +1501,7 @@
   // A place on the scheme: who walks there now, walk here, show as a list; yours can be deleted, others' reported.
   const zoneSheet = id => {
     const z = zoneById(id), own = z.by === 'me', other = z.by && !own;
-    const here = D.walkingNow.filter(w => !S.blocked.includes(w.mom) && momById(w.mom) && momById(w.mom).zone === id);
+    const here = D.walkingNow.filter(w => !S.blocked.includes(w.mom) && momById(w.mom) && walkZone(w) === id);
     const rows = here.map(w => { const m = momById(w.mom); return `<a class="row link" href="#mom-${m.id}">${ava(m.name, m.hue)}<span class="grow"><h3>${esc(m.name)}</h3><p>${esc(m.kidNote)}, ещё ${w.left} мин</p></span>${chev}</a>`; }).join('');
     openSheet(`<h2 id="sheet-title">${esc(z.name)}</h2>
       <p>${own ? 'Вы добавили это место. Его видят все мамы района.' : other ? `Место добавила ${esc((momById(z.by) || {}).name || 'мама района')}. Его видят все мамы района.` : z.g ? 'Название по ближайшей улице: в карте у этого места нет имени.' : G && z.rank != null ? 'Место района из карты OpenStreetMap.' : 'Место района.'}</p>
@@ -1626,6 +1711,7 @@
     try {
       const r = change ? await api('POST', 'me/phone/confirm', { code }) : await api('POST', 'auth/check', { phone: S.pending.phone, code });
       applyMe(r.me); S.pending = {}; API.code = ''; save();
+      await loadGeo(); await afterSignIn();
       if (change) { toast(had ? 'Номер изменён. Входите по новому номеру.' : 'Номер добавлен. Теперь можно входить и по SMS.'); go('profile'); return; }
       go(S.onboarded ? 'home' : nextStep() || 'about');
     } catch (e) { fieldErr(input, apiErr(e)); }
@@ -1750,6 +1836,7 @@
       }
       setDistrict(pick.value); save();
       if (!(await pushProfile())) return;
+      if (API.on && S.onboarded) { await loadGeo(); await syncNearby(); }
       if (S.onboarded) { toast('Район сохранён'); go('home'); } else go('child');
     },
     'child-add': () => { draftKids.push({ a: '', sex: '' }); rerender(); document.getElementById(`kid-a-${draftKids.length - 1}`)?.focus(); },
@@ -1805,7 +1892,7 @@
       const first = !S.onboarded;
       if (!(await pushProfile(first ? { onboarded: true } : {}))) return;
       aboutSnap = null; save();
-      if (!first) { toast('Изменения сохранены'); go('profile'); } else { S.onboarded = true; save(); go('home'); }
+      if (!first) { toast('Изменения сохранены'); go('profile'); } else { S.onboarded = true; save(); await afterSignIn(); go('home'); }
     },
     'verify-start': el => { verifyMsg = ''; providerSheet(el.dataset.id); },
     'name-info': () => openSheet(`<h2 id="sheet-title">Имя из ${nameSrc(S.verifyBy)}</h2>
@@ -1828,11 +1915,15 @@
     },
     // Places: open one, add one (from the scheme, «Где вы» or a new walk), delete yours, report someone else's.
     'zone-open': el => zoneSheet(el.dataset.id),
-    'zone-walk': el => {
+    'zone-walk': async el => {
       const z = zoneById(el.dataset.id);
       // A yard is a point, not a place of the map: walking there puts your point on it.
       const o = z.kind === 'point' ? { zone: null, pin: { x: z.x, y: z.y }, detail: '' } : { zone: z.id, pin: null, detail: '' };
-      if (S.walking) { Object.assign(S.walking, o); rememberPlace(o); save(); closeSheet(true); rerender(); toast(`Теперь мамы видят: ${placeName(o)}`); return; }
+      if (S.walking) {
+        if (API.on) { try { S.walking = walkingFrom((await api('PUT', 'walking', { zone: o.zone, pin: o.pin, detail: '', note: S.walking.note })).mine); } catch (e) { toast(apiErr(e)); return; } }
+        else Object.assign(S.walking, o);
+        rememberPlace(o); save(); closeSheet(true); rerender(); toast(`Теперь мамы видят: ${placeName(o)}`); return;
+      }
       draft = { ...o, min: '60', note: '' }; walkSheet();
     },
     'zone-list': el => { S.filters.zones = [el.dataset.id]; S.momsView = 'list'; save(); closeSheet(true); rerender(); },
@@ -1945,11 +2036,12 @@
     },
     'start-walk': () => { draft = { ...lastPlace(), min: '60', note: '' }; walkSheet(); },
     'status': () => statusSheet(),
-    'set-vis': el => {
+    'set-vis': async el => {
       const v = el.dataset.v;
       if (v === 'now') { if (!S.walking) { draft = { ...lastPlace(), min: '60', note: '' }; walkSheet(); } return; }
       const was = !!S.walking;
-      if (S.walking) { S.walking = null; if (S.answered) S.meetAsk = 'anya'; }
+      if (S.walking && API.on) { try { await api('DELETE', 'walking'); } catch (e) { toast(apiErr(e)); return; } }
+      if (S.walking) { S.walking = null; if (S.answered && !API.on) S.meetAsk = 'anya'; }
       S.visibility = v; save();
       if (S.onboarded) pushProfile();
       if (el.closest('.sheet')) { closeSheet(true); rerender('[data-act="status"]'); }
@@ -2031,13 +2123,16 @@
       if (el.dataset.k === 'reason') document.getElementById('rep-err').hidden = true;
       el.parentElement.querySelectorAll('.chip[data-v]').forEach(c => { const on = c === el; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
     },
-    'confirm-walk': () => {
+    'confirm-walk': async () => {
       draft.note = document.getElementById('walk-note').value;
-      S.walking = { zone: draft.zone || null, pin: draft.pin || null, detail: draft.detail || '', until: Date.now() + Number(draft.min) * 60000, note: draft.note };
+      if (API.on) {
+        try { S.walking = walkingFrom((await api('PUT', 'walking', { zone: draft.zone || null, pin: draft.pin || null, detail: draft.detail || '', note: draft.note.trim(), minutes: Number(draft.min) })).mine); }
+        catch (e) { toast(e.code === 'note_unsafe' ? 'Без адресов, номеров домов, ссылок и телефонов в заметке — так мы бережём безопасность мам.' : apiErr(e)); return; }
+      } else S.walking = { zone: draft.zone || null, pin: draft.pin || null, detail: draft.detail || '', until: Date.now() + Number(draft.min) * 60000, note: draft.note };
       rememberPlace(S.walking); S.answered = false; save(); closeSheet(true); render();
       (document.querySelector('.live button') || document.querySelector('[data-act="status"]'))?.focus();
       toast(`Прогулка началась. Мамы района видят ${S.walking.zone ? `место «${placeName(S.walking)}»` : 'область вокруг вашей точки, без адреса'}.`);
-      later(4500, () => {
+      if (!API.on) later(4500, () => {
         if (!S.walking || S.blocked.includes('anya')) return;
         addMsg('anya', 'anya', S.walking.zone ? `Я тоже на улице! ${placeName(S.walking)}, подойду минут через десять?` : 'Я тоже на улице, кажется, недалеко от вас! Подойду минут через десять?');
         S.unread.anya = (S.unread.anya || 0) + 1; S.answered = true; save();
@@ -2045,8 +2140,9 @@
         toast('Аня откликнулась на вашу прогулку', { to: 'chat-anya', label: 'Ответить' });
       });
     },
-    'stop-walk': () => {
-      S.walking = null; if (S.answered) S.meetAsk = 'anya'; save(); closeSheet(true); render();
+    'stop-walk': async () => {
+      if (API.on) { try { await api('DELETE', 'walking'); } catch (e) { toast(apiErr(e)); return; } }
+      S.walking = null; if (S.answered && !API.on) S.meetAsk = 'anya'; save(); closeSheet(true); render();
       (document.querySelector('.live button') || document.querySelector('[data-act="status"]'))?.focus();
       toast(`Прогулка закончена. Статус: ${VIS[S.visibility][0]}`);
     },
@@ -2121,10 +2217,14 @@
         <div class="btns">${cancelBtn}<button class="btn danger" data-act="send-report">Отправить жалобу</button></div>`, '#sheet-cancel');
     },
     'draft-block': el => { draft.block = !draft.block; el.setAttribute('aria-checked', draft.block); },
-    'send-report': () => {
+    'send-report': async () => {
       if (!draft.reason) { document.getElementById('rep-err').hidden = false; sheetRoot.querySelector('.chip')?.focus(); return; }
       const m = momById(draft.who);
-      if (draft.block) blockMom(m.id);
+      if (API.on) {
+        // The report and the block go together; the server blocks at once and the moderator gets the report.
+        try { await api('POST', 'reports', { kind: 'mom', target: m.id, reason: draft.reason, block: !!draft.block }); } catch (e) { toast(apiErr(e)); return; }
+        if (draft.block) { if (!S.blocked.includes(m.id)) S.blocked.push(m.id); S.joined = S.joined.filter(x => x !== m.id); delete S.requestsOut[m.id]; save(); syncNearby(); }
+      } else if (draft.block) blockMom(m.id);
       closeSheet(true); go('moms');
       toast(draft.block ? `Жалоба отправлена, ${m.name} заблокирована` : 'Жалоба отправлена. Модератор разберётся в течение суток.');
     },
@@ -2134,7 +2234,10 @@
         <div class="btns">${cancelBtn}<button class="btn danger" data-act="block-confirm" data-id="${m.id}">Заблокировать ${esc(m.acc)}</button></div>`, '#sheet-cancel', 'dialog');
     },
     'block-confirm': el => { const m = momById(el.dataset.id); blockMom(m.id); closeSheet(true); go('moms'); toast(`${m.name} заблокирована`); },
-    'unblock': () => { S.blocked = []; save(); render(); toast('Все разблокированы'); },
+    'unblock': async () => {
+      if (API.on) { try { await api('DELETE', 'blocks'); await syncNearby(); } catch (e) { toast(apiErr(e)); return; } }
+      S.blocked = []; save(); render(); toast('Все разблокированы');
+    },
     'invite-walk': el => {
       const m = momById(el.dataset.id);
       openSheet(`<h2 id="sheet-title">Позвать ${esc(m.acc)} гулять</h2><p>Отправим приглашение в чат, дальше договоритесь о месте.</p>
@@ -2166,6 +2269,7 @@
     refreshPreview();
   };
   const blockMom = id => {
+    if (API.on) api('POST', 'blocks', { mom: id }).then(() => syncNearby()).catch(e => toast(apiErr(e)));
     if (!S.blocked.includes(id)) S.blocked.push(id);
     S.joined = S.joined.filter(x => x !== id);
     delete S.requestsOut[id];
@@ -2315,19 +2419,21 @@
       const spots = GEO.spotPoints(G);
       const yard = { id: 'yard', name: 'Двор', kind: 'point', ...GEO.freeSpot(spots, named, 'Двор', [110, 130]) };
       const dk = { id: 'dk', name: 'Горка во дворах', by: 'katya', ...GEO.freeSpot(spots, named.concat(yard), 'Горка во дворах', [sl.park.x + 40, sl.park.y - 30]) };
-      D.zones = real.concat(dk, yard);
+      D.zones = API.on ? real : real.concat(dk, yard);
       slot = { park: sl.park.id, river: sl.river.id, school: sl.school.id, raduga: sl.raduga.id };
       D.walks.forEach(w => { w.pin = w.pin0 && sl.mall ? { x: sl.mall.x, y: sl.mall.y } : w.pin0; });
       // A walk «у дома»: the house of the district nearest to the park, when the file has houses.
       const near = [...G.houses].flatMap(([st, hs]) => hs.map(h => ({ s: st, ...h }))).sort((a, b) => Math.hypot(a.x - sl.park.x, a.y - sl.park.y) - Math.hypot(b.x - sl.park.x, b.y - sl.park.y))[0];
       D.walks.forEach(w => { w.addrAt = w.addr0 && near ? { s: near.s, n: near.n, x: near.x, y: near.y } : null; });
     } else {
-      D.zones = JSON.parse(JSON.stringify(ZONES0));
+      D.zones = JSON.parse(JSON.stringify(ZONES0)).filter(z => !API.on || (!z.by && z.kind !== 'point'));
       D.walks.forEach(w => { w.pin = w.pin0; w.addrAt = null; });
     }
     const to = id => slot[id] || id;
-    D.moms.forEach(m => { m.zone = to(m.slot); });
-    D.walks.forEach(w => { w.zone = w.addrAt ? null : w.slot ? to(w.slot) : null; w.addr = w.addrAt; });
+    if (!API.on) {
+      D.moms.forEach(m => { m.zone = to(m.slot); });
+      D.walks.forEach(w => { w.zone = w.addrAt ? null : w.slot ? to(w.slot) : null; w.addr = w.addrAt; });
+    }
     S.places.forEach(p => { if (!p.dist) p.dist = placeKey(); });
     const known = id => D.zones.some(z => z.id === id) || S.places.some(p => p.id === id);
     const fix = id => { const v = id == null ? null : to(id); return v && known(v) ? v : null; };
@@ -2358,13 +2464,19 @@
 
   // walk expiry
   const tick = () => {
-    if (S.walking && Date.now() > S.walking.until) { S.walking = null; if (S.answered) S.meetAsk = 'anya'; save(); if (['home', 'moms'].includes(current) && !sheetRoot.innerHTML) render(); }
+    if (S.walking && Date.now() > S.walking.until) { S.walking = null; if (S.answered && !API.on) S.meetAsk = 'anya'; save(); if (['home', 'moms'].includes(current) && !sheetRoot.innerHTML) render(); }
+    // With the server: «ещё N мин» and who is still walking come from it once a minute, even without a live update.
+    if (API.on && S.onboarded && booted && Date.now() - lastSync > 55000) { lastSync = Date.now(); onLive(); }
   };
+  let lastSync = Date.now();
   tick(); setInterval(tick, 30000);
   // The first screen waits for the server's answer about the mom (when opened from it) and the district's places, at most 2.5 s.
-  detectServer().then(() => {
+  detectServer().then(async () => {
     const firstGeo = loadGeo();
-    Promise.race([firstGeo, new Promise(r => setTimeout(r, 2500))]).then(() => { booted = true; route(); });
-    firstGeo.then(ok => { if (ok && booted && !sheetRoot.innerHTML) rerender(); });
+    await Promise.race([firstGeo, new Promise(r => setTimeout(r, 2500))]);
+    // Other moms come from our own server: the first screen waits for them, so a link to a mom's page opens it.
+    await afterSignIn();
+    booted = true; route();
+    firstGeo.then(async ok => { if (!ok || !booted) return; await syncNearby(); if (!sheetRoot.innerHTML) rerender(); });
   });
 }

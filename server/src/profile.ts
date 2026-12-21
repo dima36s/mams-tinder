@@ -176,7 +176,8 @@ export const profileRoutes: RouteDef[] = [
   ['DELETE', '/api/me', 'user', async ctx => {
     const id = ctx.user!.id;
     await ctx.sql`delete from users where id = ${id}`;
-    ctx.changed?.(null, id);
+    ctx.live?.drop(id);
+    ctx.changed?.(ctx.user!);
     return signedOut(ctx);
   }],
 
