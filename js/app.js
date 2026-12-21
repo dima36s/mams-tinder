@@ -322,10 +322,12 @@
     const usual = new Set(pick ? [] : momsFiltered().map(m => m.zone));
     const must = z => z.id === sel || (S.walking && S.walking.zone === z.id) || (near && near.id === z.id) || counts[z.id] || usual.has(z.id) || z.by || z.kind === 'point';
     const order = [...zs].sort((a, b) => (must(b) ? 1 : 0) - (must(a) ? 1 : 0) || (counts[b.id] || 0) - (counts[a.id] || 0) || (a.rank ?? 999) - (b.rank ?? 999));
+    // A name never covers the count of moms on another place.
+    const dots = zs.filter(z => counts[z.id]).map(z => ({ id: z.id, box: GEO.markBox(z.x, z.y) }));
     const boxes = [];
     return order.map(z => {
       const { box } = GEO.labelAt(z.name, z.x, z.y);
-      const free = boxes.every(b => !GEO.overlap(box, b));
+      const free = boxes.every(b => !GEO.overlap(box, b)) && dots.every(d => d.id === z.id || !GEO.overlap(box, d.box));
       const label = !!must(z) || (free && boxes.length < SCHEME_LABELS);
       if (label) boxes.push(box);
       return { z, label, n: counts[z.id] || 0 };
@@ -2154,8 +2156,9 @@
       const sl = GEO.slots(G.places);
       // The yard and Катя's spot go where their names clear the places likely to be named on the scheme.
       const named = [...new Set([sl.park, sl.river, sl.school, sl.raduga, ...G.places.slice(0, 10)])].map(p => ({ name: p.n, x: p.x, y: p.y }));
-      const yard = { id: 'yard', name: 'Двор', kind: 'point', ...GEO.freeSpot(G.streets, named, 'Двор', [110, 130]) };
-      const dk = { id: 'dk', name: 'Горка во дворах', by: 'katya', ...GEO.freeSpot(G.streets, named.concat(yard), 'Горка во дворах', [sl.park.x + 40, sl.park.y - 30]) };
+      const spots = GEO.spotPoints(G);
+      const yard = { id: 'yard', name: 'Двор', kind: 'point', ...GEO.freeSpot(spots, named, 'Двор', [110, 130]) };
+      const dk = { id: 'dk', name: 'Горка во дворах', by: 'katya', ...GEO.freeSpot(spots, named.concat(yard), 'Горка во дворах', [sl.park.x + 40, sl.park.y - 30]) };
       D.zones = real.concat(dk, yard);
       slot = { park: sl.park.id, river: sl.river.id, school: sl.school.id, raduga: sl.raduga.id };
       D.walks.forEach(w => { w.pin = w.pin0 && sl.mall ? { x: sl.mall.x, y: sl.mall.y } : w.pin0; });

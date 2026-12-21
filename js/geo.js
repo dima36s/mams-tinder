@@ -28,19 +28,37 @@ globalThis.MR_GEO = (() => {
     const shape = {};
     for (const l of LAYERS) { const v = raw.shape && raw.shape[l]; shape[l] = typeof v === 'string' && v.length < 3e6 && SAFE_PATH.test(v) ? v : ''; }
     // Houses by street. A Map, not an object: a street named «__proto__» must stay just a name.
+    // OpenStreetMap often writes one street several ways («улица Ломоносова», «Улица Ломоносова», «Ломоносова»):
+    // they become one street under the name its own line on the map has, with every house once.
     const houses = new Map();
     if (raw.houses && typeof raw.houses === 'object' && !Array.isArray(raw.houses)) {
+      const named = new Map(streets.map(s => [streetKey(s.n), s.n]));
+      const groups = new Map();
       let total = 0;
       for (const [st, list] of Object.entries(raw.houses)) {
         if (total > 40000) break;
         if (!txt(st) || !Array.isArray(list)) continue;
         const ok = list.filter(h => Array.isArray(h) && typeof h[0] === 'string' && HOUSE_NO.test(h[0]) && num(h[1], 0, 360) && num(h[2], 0, 290))
           .slice(0, 3000).map(h => ({ n: h[0], x: h[1], y: h[2] }));
-        if (ok.length) { houses.set(st, ok); total += ok.length; }
+        if (!ok.length) continue;
+        total += ok.length;
+        const k = streetKey(st);
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push([st.trim(), ok]);
+      }
+      for (const [k, variants] of groups) {
+        const name = named.get(k) || variants.reduce((a, b) => (b[1].length > a[1].length ? b : a))[0];
+        const seen = new Set(), all = [];
+        for (const [, list] of variants) for (const h of list) if (!seen.has(houseKey(h.n))) { seen.add(houseKey(h.n)); all.push(h); }
+        houses.set(name, all.sort(byHouse).slice(0, 3000));
       }
     }
     return { k: raw.k, places, streets, houses, shape };
   };
+  // A street's name without case, «ё» and the word «улица» (the usual type, often left out); other types stay.
+  const streetKey = n => n.toLowerCase().replace(/ё/g, 'е').replace(/(^|\s)(улица|ул\.?)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+  // House numbers in natural order: 1, 1А, 2, 10.
+  const byHouse = (a, b) => (parseInt(a.n, 10) - parseInt(b.n, 10)) || a.n.localeCompare(b.n, 'ru');
 
   // The map under the places: green, water, roads and the district's outline. Paths are already checked to be M/L/Z and numbers.
   const layers = shape => [
@@ -70,14 +88,27 @@ globalThis.MR_GEO = (() => {
     return { lx, ly, box: [lx - half, ly - 12, lx + half, ly + 4] };
   };
   const overlap = (a, b) => !(a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3]);
-  // A spot on a street for the yard or a mom-named place: away from the taken places and clear of their names, nearest to `want`.
-  const freeSpot = (streets, taken, name, want, gap = 34) => {
-    const all = streets.flatMap(s => s.p).filter(([x, y]) => x > 30 && x < 330 && y > 30 && y < 260);
-    const free = all.filter(([x, y]) => { const box = labelAt(name, x, y).box;
-      return taken.every(t => Math.hypot(t.x - x, t.y - y) >= gap && !overlap(box, labelAt(t.name, t.x, t.y).box)); });
+  // Where a yard or a mom-named place may stand, in order: at a house (never on water), then on a street (a bridge is a street too).
+  const spotPoints = f => [f && f.houses ? [...f.houses.values()].flat().map(h => [h.x, h.y]) : [], f ? f.streets.flatMap(s => s.p) : []];
+  // The circle a place's mark (and the count of moms on it) takes on the scheme.
+  const MARK = 16;
+  const markBox = (x, y) => [x - MARK, y - MARK, x + MARK, y + MARK];
+  // A spot for the yard or a mom-named place: away from the taken places, its name clear of their marks and names
+  // and its mark clear of their names; nearest to `want`. `sets` are point lists tried in order (spotPoints).
+  // When no point is free, the one that is least in the way: a mark next to a mark is worst, a name over a mark
+  // (it hides the count of moms) is next, a name over a name least (the scheme then drops one of them).
+  const freeSpot = (sets, taken, name, want, gap = 34) => {
+    const inner = pts => pts.filter(([x, y]) => x > 30 && x < 330 && y > 30 && y < 260);
+    const clashes = ([x, y]) => { const box = labelAt(name, x, y).box, mark = markBox(x, y);
+      return taken.reduce((sum, t) => { const tl = labelAt(t.name, t.x, t.y).box;
+        return sum + (Math.hypot(t.x - x, t.y - y) < gap ? 4 : 0) + (overlap(box, markBox(t.x, t.y)) || overlap(mark, tl) ? 2 : 0) + (overlap(box, tl) ? 1 : 0); }, 0); };
     const d = ([x, y]) => Math.hypot(x - want[0], y - want[1]);
-    const best = (free.length ? free : all).sort((a, b) => d(a) - d(b))[0];
-    return best ? { x: best[0], y: best[1] } : { x: want[0], y: want[1] };
+    const nearest = pts => { const p = [...pts].sort((a, b) => d(a) - d(b))[0]; return { x: p[0], y: p[1] }; };
+    for (const pts of sets) { const free = inner(pts).filter(p => !clashes(p)); if (free.length) return nearest(free); }
+    const all = sets.flatMap(inner);
+    if (!all.length) return { x: want[0], y: want[1] };
+    const scored = all.map(p => [clashes(p), p]), least = Math.min(...scored.map(s => s[0]));
+    return nearest(scored.filter(s => s[0] === least).map(s => s[1]));
   };
 
   // ---------- Search ----------
@@ -134,5 +165,5 @@ globalThis.MR_GEO = (() => {
   const say = m => m < 950 ? `≈ ${Math.max(100, Math.round(m / 100) * 100)} м`
     : m < 9500 ? `≈ ${String(Math.round(m / 100) / 10).replace('.', ',')} км` : `≈ ${Math.round(m / 1000)} км`;
 
-  return { filesFor, check, layers, slots, labelAt, overlap, freeSpot, parse, suggest, addrStreets, addrHouses, addrExact, distM, say };
+  return { filesFor, check, layers, slots, labelAt, overlap, markBox, spotPoints, freeSpot, parse, suggest, addrStreets, addrHouses, addrExact, distM, say };
 })();
