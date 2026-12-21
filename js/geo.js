@@ -83,10 +83,17 @@ globalThis.MR_GEO = (() => {
     };
   };
   // Where a place's name goes on the 360×290 scheme (under the mark, above it near the bottom edge) and the box it takes.
-  const labelAt = (name, x, y) => {
-    const half = Math.min(String(name).length * 3.6 + 6, 150), lx = Math.min(Math.max(x, half), 360 - half), ly = y > 250 ? y - 20 : y + 30;
-    return { lx, ly, box: [lx - half, ly - 12, lx + half, ly + 4] };
+  // A name on the scheme is at most 28 letters («Центральный парк культуры и…»); the full name is on the place's button and card.
+  const SHORT = 28;
+  const short = name => { const n = String(name); return n.length > SHORT ? n.slice(0, SHORT - 1).trimEnd() + '…' : n; };
+  const textAt = (text, x, ly) => {
+    const half = Math.min(text.length * 3.6 + 6, 150), lx = Math.min(Math.max(x, half), 360 - half);
+    return { text, lx, ly, box: [lx - half, ly - 12, lx + half, ly + 4] };
   };
+  // The name of a place with a mark: under the mark (over it at the bottom edge).
+  const labelAt = (name, x, y) => textAt(short(name), x, y > 250 ? y - 20 : y + 30);
+  // A landmark has no mark: its name stands where the place is.
+  const landmarkAt = (name, x, y) => textAt(short(name), x, Math.min(Math.max(y + 4, 16), 286));
   const overlap = (a, b) => !(a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3]);
   // Where a yard or a mom-named place may stand, in order: at a house (never on water), then on a street (a bridge is a street too).
   const spotPoints = f => [f && f.houses ? [...f.houses.values()].flat().map(h => [h.x, h.y]) : [], f ? f.streets.flatMap(s => s.p) : []];
@@ -165,5 +172,5 @@ globalThis.MR_GEO = (() => {
   const say = m => m < 950 ? `≈ ${Math.max(100, Math.round(m / 100) * 100)} м`
     : m < 9500 ? `≈ ${String(Math.round(m / 100) / 10).replace('.', ',')} км` : `≈ ${Math.round(m / 1000)} км`;
 
-  return { filesFor, check, layers, slots, labelAt, overlap, markBox, spotPoints, freeSpot, parse, suggest, addrStreets, addrHouses, addrExact, distM, say };
+  return { filesFor, check, layers, slots, labelAt, landmarkAt, short, overlap, markBox, spotPoints, freeSpot, parse, suggest, addrStreets, addrHouses, addrExact, distM, say };
 })();

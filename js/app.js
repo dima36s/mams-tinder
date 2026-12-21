@@ -313,25 +313,26 @@
   };
   const labelPos = z => { const l = GEO.labelAt(z.name, z.x, z.y); return [l.lx, l.ly]; };
   // o.pick — a scheme to choose on (no counts, no yard point); o.sel — the chosen place; o.pin — a point, drawn with id o.pinId; o.tap === false — not tappable.
-  // Which places get a name and a button on the scheme. A real district has dozens, so not all: the chosen and busy ones,
-  // places moms named and the yard first, then the biggest, while their names do not overlap.
-  const SCHEME_LABELS = 9;
-  const schemeZones = (pick, sel) => {
+  // Which places the scheme shows (owner, 21.12: «очень много точек … теряемся при ориентировании»). On a real district a
+  // place gets a mark and a name only when it means something to the mom: moms walk there now, it is her walk or her own
+  // place, she searched for it or chose it. A few big places stay as faint names to find the way: no mark, not a button.
+  // Every place is still in the list and the search. The example drawing (no district file) shows its six places as before.
+  const LANDMARKS = 4, LANDMARK_KINDS = ['Парк', 'Набережная', 'Сквер', 'Сад', 'Бульвар', 'Площадь', 'Стадион'];
+  // avoid — points the landmarks keep clear of (a chosen point or address, her own walk, the searched street).
+  const schemeZones = (pick, sel, avoid = []) => {
     const counts = pick ? {} : zoneCounts(), zs = pick ? listZones() : allZones();
     if (!G) return zs.map(z => ({ z, label: true, n: counts[z.id] || 0 }));
-    const usual = new Set(pick ? [] : momsFiltered().map(m => m.zone));
-    const must = z => z.id === sel || (S.walking && S.walking.zone === z.id) || (near && near.id === z.id) || counts[z.id] || usual.has(z.id) || z.by || z.kind === 'point';
-    const order = [...zs].sort((a, b) => (must(b) ? 1 : 0) - (must(a) ? 1 : 0) || (counts[b.id] || 0) - (counts[a.id] || 0) || (a.rank ?? 999) - (b.rank ?? 999));
-    // A name never covers the count of moms on another place.
-    const dots = zs.filter(z => counts[z.id]).map(z => ({ id: z.id, box: GEO.markBox(z.x, z.y) }));
-    const boxes = [];
-    return order.map(z => {
-      const { box } = GEO.labelAt(z.name, z.x, z.y);
-      const free = boxes.every(b => !GEO.overlap(box, b)) && dots.every(d => d.id === z.id || !GEO.overlap(box, d.box));
-      const label = !!must(z) || (free && boxes.length < SCHEME_LABELS);
-      if (label) boxes.push(box);
-      return { z, label, n: counts[z.id] || 0 };
-    });
+    const shown = z => z.id === sel || (!pick && (!!counts[z.id] || z.by === 'me' || (S.walking && S.walking.zone === z.id) || (near && near.id === z.id)));
+    const on = zs.filter(shown);
+    const taken = on.map(z => GEO.markBox(z.x, z.y)).concat(on.map(z => GEO.labelAt(z.name, z.x, z.y).box), avoid.map(([x, y]) => GEO.markBox(x, y)));
+    const lms = new Set();
+    // Landmarks are places people know by name: the biggest named ones, not the ones we named by a street.
+    for (const z of zs.filter(z => !shown(z) && !z.g && LANDMARK_KINDS.includes(z.kind)).sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999))) {
+      if (lms.size >= LANDMARKS) break;
+      const { box } = GEO.landmarkAt(z.name, z.x, z.y);
+      if (taken.every(b => !GEO.overlap(box, b))) { lms.add(z.id); taken.push(box); }
+    }
+    return zs.map(z => ({ z, label: shown(z), lm: lms.has(z.id), n: counts[z.id] || 0 }));
   };
   // The example drawing, shown only when the district has no OpenStreetMap file.
   const exampleMap = () => {
@@ -363,19 +364,22 @@
     const counts = pick ? {} : zoneCounts();
     // The landing page shows an example with plain kinds of places, not names a real district would not have.
     const LANDING = { yard: 'Двор', park: 'Парк', river: 'Набережная', school: 'Стадион', raduga: 'Площадка', dk: 'Сквер' };
-    const list = o.landing ? ZONES0.map(z => ({ z: { ...z, name: LANDING[z.id] || z.name }, label: true, n: { yard: 1, park: 2 }[z.id] || 0 })) : schemeZones(pick, o.sel);
-    const zones = list.map(({ z, label, n }) => {
-      // A place without a name on the scheme is a small dot: it is in the list and the search.
-      if (!label) return `<circle cx="${z.x}" cy="${z.y}" r="3.5" fill="var(--muted)" opacity=".45"/>`;
+    const wp = !pick && S.walking && S.walking.pin;
+    const avoid = [o.pin, o.addr, wp].filter(Boolean).map(p => [p.x, p.y]).concat(!pick && near ? near.pts : []);
+    const list = o.landing ? ZONES0.map(z => ({ z: { ...z, name: LANDING[z.id] || z.name }, label: true, n: { yard: 1, park: 2 }[z.id] || 0 })) : schemeZones(pick, o.sel, avoid);
+    const zones = list.map(({ z, label, lm, n }) => {
+      // A landmark: a faint name where the place is, to find one's way. Other places without moms are not drawn.
+      if (lm) { const l = GEO.landmarkAt(z.name, z.x, z.y); return `<text class="landmark" x="${l.lx}" y="${l.ly}" text-anchor="middle">${esc(l.text)}</text>`; }
+      if (!label) return '';
       // A place a mom added, or a yard, is an area of about 200 m, never a point.
       const area = z.by || z.kind === 'point' ? `<circle cx="${z.x}" cy="${z.y}" r="24" fill="var(--live)" opacity=".14" stroke="var(--live-edge)" stroke-dasharray="3 4"/>` : '';
-      const [lx, ly] = labelPos(z);
+      const { lx, ly, text } = GEO.labelAt(z.name, z.x, z.y);
       const mine = pick ? o.sel === z.id : S.walking && S.walking.zone === z.id;
       const glow = n ? `<circle cx="${z.x}" cy="${z.y}" r="34" fill="var(--live)" opacity=".3" filter="url(#soft)"/>` : '';
       const ring = mine ? `<circle cx="${z.x}" cy="${z.y}" r="21" fill="none" stroke="var(--pine)" stroke-width="2.5" stroke-dasharray="4 4"/>` : '';
       const dot = n ? `<circle cx="${z.x}" cy="${z.y}" r="13" fill="var(--live)" stroke="var(--live-edge)"/><text class="count" x="${z.x}" y="${z.y + 4}" text-anchor="middle">${n}</text>`
         : `<circle cx="${z.x}" cy="${z.y}" r="5" fill="var(--muted)" opacity=".5"/>`;
-      return `<g>${area}${glow}${ring}${dot}<text x="${lx}" y="${ly}" text-anchor="middle">${esc(z.name)}</text></g>`;
+      return `<g>${area}${glow}${ring}${dot}<text x="${lx}" y="${ly}" text-anchor="middle">${esc(text)}</text></g>`;
     }).join('');
     // «Рядом с …» from the search: the street's points, or a ring round the place.
     const nearMark = !pick && near ? `<g id="near-mark">${near.kind === 'street'
@@ -384,10 +388,9 @@
     const addrMark = o.addr ? `<g id="${o.addrId}"><circle cx="${o.addr.x}" cy="${o.addr.y}" r="14" fill="var(--live)" opacity=".35" stroke="var(--pine)" stroke-width="2"/><circle cx="${o.addr.x}" cy="${o.addr.y}" r="4.5" fill="var(--pine)"/></g>` : '';
     const pin = o.pin ? `<circle id="${o.pinId}" cx="${o.pin.x}" cy="${o.pin.y}" r="22" fill="var(--live)" opacity=".35" stroke="var(--pine)" stroke-width="2" stroke-dasharray="4 4"/><circle cx="${o.pin.x}" cy="${o.pin.y}" r="4" fill="var(--pine)"/>` : '';
     // Your own walk at a point: others see an area around it, without the point itself.
-    const wp = !pick && S.walking && S.walking.pin;
     const me = wp ? `<g><circle cx="${wp.x}" cy="${wp.y}" r="24" fill="var(--live)" opacity=".14" stroke="var(--live-edge)" stroke-dasharray="3 4"/><circle cx="${wp.x}" cy="${wp.y}" r="21" fill="none" stroke="var(--pine)" stroke-width="2.5" stroke-dasharray="4 4"/><circle cx="${wp.x}" cy="${wp.y}" r="13" fill="var(--live)" stroke="var(--live-edge)"/><text class="count" x="${wp.x}" y="${wp.y + 4}" text-anchor="middle">1</text><text x="${Math.min(Math.max(wp.x, 40), 320)}" y="${wp.y > 250 ? wp.y - 20 : wp.y + 30}" text-anchor="middle">Вы гуляете</text></g>` : '';
     const total = Object.values(counts).reduce((a, b) => a + b, 0) + (wp ? 1 : 0);
-    const say = pick ? (o.tap === false ? 'Схема района с точкой места встречи.' : 'Схема района: нажмите на место, чтобы выбрать его, или на пустое место, чтобы поставить точку.')
+    const say = pick ? (o.tap === false ? 'Схема района с точкой места встречи.' : G ? 'Схема района: выбранное место появится на ней. Нажмите на схему, чтобы поставить точку.' : 'Схема района: нажмите на место, чтобы выбрать его, или на пустое место, чтобы поставить точку.')
       : `Схема района: сейчас ${plural(total, ['гуляет', 'гуляют', 'гуляют'])} ${total} ${plural(total, ['мама', 'мамы', 'мам'])}. Точное место не показывается, только зона.`;
     return `<svg viewBox="0 0 360 290" ${o.tap === false ? '' : 'data-act="map-tap"'} role="img" aria-label="${say}">
       <defs><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter></defs>
@@ -1376,9 +1379,13 @@
         <input id="pl-house" class="input" type="text" autocomplete="off" enterkeyhint="done" placeholder="${pick.street ? 'Номер дома' : 'Сначала выберите улицу'}" value="${esc(pick.house || '')}"${pick.street ? '' : ' disabled'} aria-controls="pl-house-list" aria-expanded="false" aria-describedby="pl-addr-err">
         <div class="dropdown" id="pl-house-list" hidden></div>
         <p class="err" id="pl-addr-err" role="alert" hidden></p></div>`;
-  const mapHint = () => canPoint()
-    ? 'Нажмите на место, чтобы выбрать его, или на пустое место — например, у вашего двора, — чтобы поставить точку.'
-    : 'Нажмите на место района, чтобы выбрать его. Поставить точку на карте можно с подпиской.';
+  const mapHint = () => {
+    if (!G) return canPoint()
+      ? 'Нажмите на место, чтобы выбрать его, или на пустое место — например, у вашего двора, — чтобы поставить точку.'
+      : 'Нажмите на место района, чтобы выбрать его. Поставить точку на карте можно с подпиской.';
+    const what = `Выберите ${isNew() && G.houses.size ? 'адрес или место из списка' : 'место из списка'} — оно появится на схеме.`;
+    return canPoint() ? `${what} Или нажмите на схему — например, у вашего двора, — чтобы поставить точку.` : `${what} Поставить точку на карте можно с подпиской.`;
+  };
   const pickSheet = () => {
     const rec = recentPlaces(pick.for);
     const search = `<div class="field"><label for="pl-q">Поиск места</label><div class="search-box">${I.search}<input id="pl-q" class="input" type="search" enterkeyhint="search" placeholder="Парк, сквер, площадка" value="${esc(pick.q || '')}" autocomplete="off"></div></div>`;
@@ -1694,8 +1701,9 @@
       const r = el.getBoundingClientRect(), x = Math.round((e.clientX - r.left) / r.width * 360), y = Math.round((e.clientY - r.top) / r.height * 290);
       if (el.closest('#place-map')) { placeDraft.name = document.getElementById('place-name').value; placeDraft.x = x; placeDraft.y = y; placeSheet(); return; }
       if (el.closest('#pl-map')) {
-        // A tap near a place (its mark or its name) picks it; anywhere else puts a point.
-        const near = listZones().map(z => { const [lx, ly] = labelPos(z); return [z, Math.min(Math.hypot(z.x - x, z.y - y), Math.hypot(lx - x, ly - y))]; })
+        // A tap near a place (its mark or its name) picks it; anywhere else puts a point. On a real district the places
+        // are not drawn until chosen, so only the chosen one can be tapped.
+        const near = listZones().filter(z => !G || z.id === pick.zone).map(z => { const [lx, ly] = labelPos(z); return [z, Math.min(Math.hypot(z.x - x, z.y - y), Math.hypot(lx - x, ly - y))]; })
           .filter(([, d]) => d < 28).sort((a, b) => a[1] - b[1])[0];
         if (!near && !canPoint()) { const pay = document.getElementById('pl-paywall'); pay.hidden = false; pay.scrollIntoView({ block: 'nearest' }); return; }
         clearAddr(); Object.assign(pick, near ? { zone: near[0].id, pin: null } : { zone: null, pin: { x, y } }); pickRefresh(); return;
