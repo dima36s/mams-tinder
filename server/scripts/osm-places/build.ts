@@ -34,9 +34,15 @@ const STREETS = /^(trunk|primary|secondary|tertiary|residential|living_street|un
 const MAJOR = /^(trunk|primary|secondary)$/;
 const KIND_WEIGHT: Record<string, number> = { Парк: 6, Набережная: 5, Сквер: 4, Бульвар: 4, Сад: 3, Площадь: 3, Стадион: 3, Площадка: 2, ДК: 1, ТЦ: 1 };
 // Words that already say what the place is: «Зелёная роща» is clearly a park, «Берёзки» is not.
-const KIND_WORDS: Record<string, RegExp> = {
-  Парк: /парк|сквер|сад|бульвар|роща|лес/i, Сквер: /сквер|парк|сад|бульвар/i, Сад: /сад|парк/i, Бульвар: /бульвар/i,
-  Площадь: /площад/i, Стадион: /стадион|арена|спорт/i, Площадка: /площадк/i, ДК: /./, ТЦ: /тц|трц|торгов|молл|mall/i
+// «парк» may sit inside a word (Дендропарк, Лесопарк); the others start a word, and «сад», «лес», «бор» are whole words
+// («Шелест», «Борисоглебский», «Посадки» are not). A mall's own words are its own: a mall named «Парк» is still a ТЦ.
+const word = (words: string) => new RegExp(`(^|[\\s«"(-])(${words})`, 'i');
+const OUTDOOR = (s: string) => /парк|сквер|бульвар|пкио/i.test(s)
+  || word('рощ|аллея|площад|набережн|стадион|усадьба|остров|пляж|(сад|лес|бор)(?=$|[\\s»",.])').test(s);
+const KIND_WORDS: Record<string, (s: string) => boolean> = {
+  Парк: OUTDOOR, Сквер: OUTDOOR, Сад: OUTDOOR, Бульвар: OUTDOOR, Площадь: OUTDOOR,
+  Стадион: s => OUTDOOR(s) || /арена|спорт/i.test(s), Площадка: s => OUTDOOR(s) || /площадк/i.test(s), ДК: () => true,
+  ТЦ: s => word('тц|трц|трк|тк|тд|тдц|ток|тоц|торгов|универмаг|пассаж|рынок|гостин').test(s) || /mall|молл|plaza|плаза/i.test(s)
 };
 
 const key = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/[«»"]/g, '').replace(/\s+/g, ' ').trim();
@@ -46,6 +52,28 @@ const cleanName = (raw: unknown) => {
   if (/[\u0000-\u001f\u007f\u2028\u2029]/.test(raw)) return '';
   const s = raw.trim().replace(/\s+/g, ' ');
   return s.length <= MAX_NAME ? s : '';
+};
+const CYR = /[А-Яа-яЁё]/;
+// A place's name as OpenStreetMap has it, made readable: "…", „…“, `…` → «…» (an apostrophe inside a word stays),
+// quotes balanced, a name wholly in quotes unwrapped, a stray full stop after a word dropped (initials and «гг.» kept).
+export function tidyName(raw: string): string {
+  let s = raw.replace(/(\p{L})`(\p{L})/gu, '$1’$2').replace(/[“”„`]/g, '"');
+  s = s.replace(/"/g, (_m, i: number) => (i === 0 || /[\s(«\-–—]/.test(s[i - 1]) ? '«' : '»'));
+  let depth = 0, out = '';
+  for (const ch of s) {
+    if (ch === '«') depth++;
+    else if (ch === '»') { if (!depth) continue; depth--; }
+    out += ch;
+  }
+  s = (out + '»'.repeat(depth)).trim();
+  if (/^«[^«»]*»$/.test(s)) s = s.slice(1, -1).trim();
+  return s.replace(/(\s[А-Яа-яЁёA-Za-z]{3,})\.$/, '$1');
+}
+// The name to show: the Russian one when the main one has no Russian letters, then tidied.
+const placeName = (tags: Record<string, string>) => {
+  const main = cleanName(tags.name), ru = cleanName(tags['name:ru']);
+  const n = main && !CYR.test(main) && CYR.test(ru) ? ru : main;
+  return n && tidyName(n);
 };
 const boundsArea = (b?: Bounds) => !b ? 0
   : (b.maxlat - b.minlat) * M_PER_DEG * (b.maxlon - b.minlon) * M_PER_DEG * Math.cos((b.minlat + b.maxlat) / 2 * Math.PI / 180);
@@ -95,7 +123,22 @@ function classify(tags: Record<string, string>, name: string, area: number): str
   if (tags.shop === 'mall') return name ? 'ТЦ' : null;
   return null;
 }
-const display = (kind: string, name: string) => KIND_WORDS[kind].test(name) ? cap(name) : `${kind} «${name}»`;
+// The kind goes in front unless the name already says it («Сквер «Баранка»», «ТД «Енисей»», «Дендропарк ВГАУ»).
+// A one-word name in capitals («ДЕНДРОПАРК») is lowered; malls and ДК keep theirs (they are brands: «ДК ЧГУ»).
+const display = (kind: string, raw: string) => {
+  const name = kind !== 'ТЦ' && kind !== 'ДК' && !/\s/.test(raw) && !/[a-zа-яё]/.test(raw) && /[А-ЯЁ]{5,}/.test(raw) ? raw.toLowerCase() : raw;
+  if (/^[^«]*\S\s«/.test(name) || KIND_WORDS[kind](name)) return cap(name);
+  return name.startsWith('«') ? `${kind} ${name}` : `${kind} «${name}»`;
+};
+// An embankment as people say it: «улица Красная Набережная» → «Красная набережная»,
+// «улица Набережная реки Волга» → «Набережная реки Волга». One word left («Набережная улица») — the name stays.
+export function embankmentName(street: string): string {
+  const words = street.replace(/(^|\s)(улица|ул\.)(?=\s|$)/gi, ' ').trim().split(/\s+/);
+  if (words.length < 2) return cap(street);
+  const i = words.findIndex(w => /^набережная$/i.test(w));
+  if (i > 0) words[i] = 'набережная';
+  return cap(words.join(' '));
+}
 
 // ---------- Collect: Overpass elements → places, streets and shapes, still in degrees ----------
 export function collect(elements: Element[]): Features {
@@ -142,7 +185,7 @@ export function collect(elements: Element[]): Features {
     if (seen.has(id)) continue;
     const at = el.center ?? (typeof el.lat === 'number' && typeof el.lon === 'number' ? { lat: el.lat, lon: el.lon } : el.geometry?.length ? boundsCentre(boundsOf(el.geometry)) : null);
     if (!at) continue;
-    const name = cleanName(tags.name);
+    const name = placeName(tags);
     if (tags.name && !name) continue; // a broken name is not a missing name
     const area = Math.round(boundsArea(el.bounds ?? (el.geometry?.length ? boundsOf(el.geometry) : undefined)));
     const kind = classify(tags, name, area);
@@ -155,12 +198,14 @@ export function collect(elements: Element[]): Features {
   // An embankment is a street people walk along: it becomes a place too.
   for (const s of streetList) if (/набережная/i.test(s.n)) {
     const pts = s.lines.flat();
-    raw.push({ id: 'e' + hash(s.n), n: cap(s.n), t: 'Набережная', ...pts[Math.floor(pts.length / 2)], a: 40_000 });
+    raw.push({ id: 'e' + hash(s.n), n: embankmentName(s.n), t: 'Набережная', ...pts[Math.floor(pts.length / 2)], a: 40_000 });
   }
-  // A place without a name gets one from the nearest street: «Сквер на улице Павла Шаманова».
+  // A place without a name gets one from the nearest street: «Сквер на улице Павла Шаманова». Only a real street, with
+  // its type in the name: «МКАД, 18-й километр», «Кузнецкий мост», «Сквер Победы» (a path) name nothing.
+  const typed = streetList.filter(s => streetOn(s.n));
   for (const p of raw) if (p.needsName) {
-    const near = nearestStreet(p, streetList);
-    if (near && near.d <= NEAR_STREET_M) { const on = streetOn(near.n); p.n = on ? `${p.t} ${on}` : `${p.t}, ${near.n}`; p.g = 1; }
+    const near = nearestStreet(p, typed);
+    if (near && near.d <= NEAR_STREET_M) { p.n = `${p.t} ${streetOn(near.n)}`; p.g = 1; }
     delete p.needsName;
   }
   // Once per name (ё = е): the biggest wins.
