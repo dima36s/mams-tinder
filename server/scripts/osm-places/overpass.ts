@@ -1,5 +1,5 @@
 // Запросы к Overpass для выгрузки мест района. Названия попадают внутрь запроса, поэтому проверяются.
-import { askOverpass } from '../overpass-servers';
+import { askOverpass, snippet } from '../overpass-servers';
 export { OVERPASS_URLS, resetOverpassServer } from '../overpass-servers';
 
 export type Target = { kind: 'district' | 'city'; name: string; lat: number; lon: number };
@@ -55,7 +55,7 @@ export function featuresQuery(relId: number): string {
 export async function postOverpass(query: string, opts: Parameters<typeof askOverpass>[2] = {}) {
   return askOverpass(query, text => {
     let data: unknown;
-    try { data = JSON.parse(text); } catch { throw new Error('ответил не JSON'); }
+    try { data = JSON.parse(text); } catch { throw new Error(`ответил не JSON${snippet(text)}`); }
     if (!data || !Array.isArray((data as { elements?: unknown }).elements)) throw new Error('в ответе нет списка elements');
     return data as { elements: unknown[]; remark?: string };
   }, opts);
