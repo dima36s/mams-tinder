@@ -244,6 +244,7 @@
   // With the server there are no demo moms, walks or chats: everything about other moms comes from it.
   const noDemo = () => {
     D.moms = []; D.walkingNow = []; D.walks = []; D.chats = {}; D.requestsIn = [];
+    chatIds = {}; fullChats = {}; chatTitles = {};
     Object.assign(S, { going: [], contacts: [], chats: {}, unread: {}, requestsIn: [], requestsOut: {}, joined: [], meetAsk: null, answered: false, myWalks: [] });
   };
   const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -282,12 +283,31 @@
   const placeFrom = x => ({ id: x.id, name: x.name, x: x.x, y: x.y, by: x.mine ? 'me' : x.by, byName: x.byName || '', dist: placeKey() });
   // When a walk starts: the chosen day from today, at the chosen time, in this phone's time zone.
   const walkAt = (day, time) => { const [h, m] = time.split(':').map(Number), d = now(); d.setDate(d.getDate() + day); d.setHours(h, m, 0, 0); return d.toISOString(); };
+  // Chats and requests in the prototype's keys: her id for a chat with a mom, «g-<walk>» for a walk's chat.
+  // chatIds: key → the server's chat; fullChats: key → the last message of a chat loaded in full (others hold only their last).
+  let chatIds = {}, fullChats = {}, chatTitles = {};
+  const msgFrom = x => ({ id: x.id, who: x.from === S.meId ? 'me' : x.from, name: x.name || '', text: x.text, t: hhmm(new Date(x.at)) });
+  const applyChats = (list, reqs) => {
+    const asked = new Set(Object.keys(S.requestsOut)), chats = {}, unread = {};
+    chatIds = {}; chatTitles = {};
+    for (const c of list) {
+      const k = c.kind === 'pair' ? c.with : 'g-' + c.walk, last = c.last ? c.last.id : '';
+      chatIds[k] = c.id; unread[k] = c.unread; if (c.title) chatTitles[k] = c.title;
+      if (fullChats[k] === last && S.chats[k]) chats[k] = S.chats[k];
+      else { chats[k] = c.last ? [msgFrom(c.last)] : []; delete fullChats[k]; }
+    }
+    S.chats = chats; S.unread = unread;
+    S.contacts = list.filter(c => c.kind === 'pair').map(c => c.with);
+    S.requestsIn = reqs.in.map(r => ({ id: r.id, mom: r.from, text: r.text, t: hhmm(new Date(r.at)), join: r.join }));
+    S.requestsOut = Object.fromEntries(reqs.out.map(r => [r.to, { id: r.id, text: r.text, t: hhmm(new Date(r.at)), join: r.join }]));
+    return S.contacts.filter(id => asked.has(id)); // she accepted while you were away
+  };
   let nearbyJob = null, blockedNames = {};
   const syncNearby = () => {
     if (!API.on || !S.onboarded) return Promise.resolve(false);
     nearbyJob ??= (async () => {
       try {
-        const [m, w, b, wk, pl] = await Promise.all([api('GET', 'moms'), api('GET', 'walking'), api('GET', 'blocks'), api('GET', 'walks'), api('GET', 'places')]);
+        const [m, w, b, wk, pl, rq, ch] = await Promise.all(['moms', 'walking', 'blocks', 'walks', 'places', 'requests', 'chats'].map(p => api('GET', p)));
         const areas = [];
         D.zones = D.zones.filter(z => !z.area);
         D.moms = m.moms.map(momFrom);
@@ -299,7 +319,9 @@
         const walks = wk.walks.map(walkFrom).filter(x => x.day >= 0);
         D.walks = walks.filter(x => x.host !== 'me'); S.myWalks = walks.filter(x => x.host === 'me');
         S.going = walks.filter(x => x.going.includes('me')).map(x => x.id);
+        const accepted = applyChats(ch.chats, rq);
         save();
+        for (const id of accepted) { const mm = momById(id); if (mm) toast(`${mm.name} приняла запрос. Теперь можно писать.`, { to: 'chat-' + id, label: 'Открыть чат' }); }
         return true;
       } catch (e) { if (e.status === 401) { liveClose(); signedOutLocal(); go('welcome'); } return false; }
       finally { nearbyJob = null; }
@@ -308,12 +330,14 @@
   };
   // Live updates: the server only says what changed; the app asks again, and the server checks who may see what.
   let ws = null, wsTry = 0, wsWait = null, liveTimer = null;
-  const LIVE_SCREENS = ['home', 'moms', 'walks'];
+  const LIVE_SCREENS = ['home', 'moms', 'walks', 'chats'];
   const onLive = () => {
     clearTimeout(liveTimer);
     liveTimer = setTimeout(async () => {
-      if (!(await syncNearby())) return;
-      if (!sheetRoot.innerHTML && (LIVE_SCREENS.includes(current) || current.startsWith('mom-'))) rerender();
+      if (!(await syncNearby()) || sheetRoot.innerHTML) return;
+      // An open chat with a new last message is loaded in full again; the rest only redraw.
+      if (current.startsWith('chat-')) { const k = current.slice(5); if (fullChats[k] === undefined) loadChat(k); else rerenderChat(); return; }
+      if (LIVE_SCREENS.includes(current) || current.startsWith('mom-')) rerender();
     }, 300);
   };
   const liveConnect = () => {
@@ -408,7 +432,8 @@
   const allWalks = () => D.walks.concat(S.myWalks).filter(w => !S.blocked.includes(w.host));
   // Everything after #chat- or #mom- comes from a link anyone can send, so it is checked against real data.
   const openMom = id => !!momById(id) && !S.blocked.includes(id);
-  const openChat = id => id.startsWith('g-')
+  const openChat = id => API.on && id.startsWith('g-') ? Object.hasOwn(chatIds, id)
+    : id.startsWith('g-')
     ? allWalks().some(w => 'g-' + w.id === id && (Object.hasOwn(S.chats, id) || S.going.includes(w.id) || w.host === 'me'))
     : openMom(id) && isContact(id);
   // Drop chats planted by old links: before this check any id in a link created one. Chats with blocked moms stay hidden, not deleted.
@@ -640,7 +665,7 @@
   };
 
   const chatTitle = id => {
-    if (id.startsWith('g-')) { const w = allWalks().find(x => 'g-' + x.id === id); return { title: w ? w.title : 'Прогулка', sub: 'Чат прогулки', to: 'в чат прогулки', hue: 45 }; }
+    if (id.startsWith('g-')) { const w = allWalks().find(x => 'g-' + x.id === id); return { title: w ? w.title : chatTitles[id] || 'Прогулка', sub: 'Чат прогулки', to: 'в чат прогулки', hue: 45 }; }
     const m = momById(id); return { title: m ? m.name : 'Мама', sub: m ? [m.kidNote, zoneName(m.zone)].filter(Boolean).join(', ') : '', to: m ? 'для ' + m.gen : '', hue: m ? m.hue : 0 };
   };
   const groupPic = `<span class="ava" style="--ab:var(--pine-soft);--af:var(--pine)" aria-hidden="true">${I.walks}</span>`;
@@ -1214,7 +1239,7 @@
     S.unread[id] = 0; save();
     const c = chatTitle(id), group = id.startsWith('g-');
     const msgs = S.chats[id].map(m => {
-      const from = !group || m.who === 'me' ? '' : `<span class="from">${esc((momById(m.who) || {}).name || '')}</span>`;
+      const from = !group || m.who === 'me' ? '' : `<span class="from">${esc((momById(m.who) || {}).name || m.name || '')}</span>`;
       return `<div class="msg ${m.who === 'me' ? 'me' : ''}">${from}${esc(m.text)}<small>${esc(m.t)}</small></div>`;
     }).join('');
     return `<div class="chat">
@@ -1448,6 +1473,7 @@
     current = name;
     navigating = true;
     render();
+    if (API.on && base === 'chat') loadChat(ref);
     if (name === 'home' && S.onboarded && (intro || !S.introSeen)) { introStep = 0; introFrom = ''; introSheet(); first = false; return; }
     if (!first) {
       if (name.startsWith('chat-') && isWide()) document.getElementById('msg')?.focus({ preventScroll: true });
@@ -1717,6 +1743,49 @@
     toast(`${m.name} приняла запрос. Теперь можно писать.`, { to: 'chat-' + id, label: 'Открыть чат' });
   };
   const rerender = focusSel => { const y = scrollY(); render(); scrollToY(y); if (focusSel) document.querySelector(focusSel)?.focus({ preventScroll: true }); };
+  // A chat redrawn while she types keeps the cursor in the field (the text itself is kept as a draft).
+  const rerenderChat = () => {
+    const typing = document.activeElement && document.activeElement.id === 'msg';
+    render();
+    const f = document.getElementById('msg');
+    if (typing && f) { f.focus({ preventScroll: true }); f.setSelectionRange(f.value.length, f.value.length); }
+  };
+  // The whole chat from the server, then «read».
+  const loadChat = async key => {
+    const id = chatIds[key];
+    if (!API.on || !id) return;
+    try {
+      const r = await api('GET', `chats/${id}/messages`);
+      S.chats[key] = r.messages.map(msgFrom); fullChats[key] = r.messages.length ? r.messages[r.messages.length - 1].id : '';
+      S.unread[key] = 0; save();
+      api('POST', `chats/${id}/read`).catch(() => {});
+      if (current === 'chat-' + key && !sheetRoot.innerHTML) rerenderChat();
+    } catch (e) {
+      if (e.status !== 404) return;
+      await syncNearby();
+      if (current === 'chat-' + key) { go('chats'); toast('Этот чат больше недоступен.'); }
+    }
+  };
+  // Requests and messages: the server's refusals in words for her.
+  const REQ_ERR = {
+    contact: 'Вы уже знакомы — напишите ей в чат.',
+    request_exists: 'Запрос уже отправлен. Чат откроется, когда она его примет.',
+    text_long: 'Сократите сообщение до 300 символов.',
+    not_found: 'Эта мама сейчас недоступна.',
+    too_often: 'Сегодня отправлено 20 запросов — это максимум. Завтра можно будет отправить ещё.'
+  };
+  const MSG_ERR = {
+    text_long: 'Сократите сообщение до 1000 символов.',
+    too_often: 'Вы отправили много сообщений за час. Напишите чуть позже.',
+    not_found: 'Этот чат больше недоступен.'
+  };
+  // A request to her: a chat may open at once, if she had asked you before.
+  const askMom = async (m, text, join) => {
+    let r;
+    try { r = await api('POST', 'requests', { to: m.id, text, join }); } catch (e) { toast(REQ_ERR[e.code] || apiErr(e)); return null; }
+    await syncNearby();
+    return r;
+  };
 
   // A new walk on the server: it checks the time, the place and the words; the list comes back from it.
   const WALK_ERR = {
@@ -2155,22 +2224,41 @@
     // From the profile the hints open right there and close back to it (owner, 16.12: it used to leave for the home screen).
     'intro-again': () => { S.tips = {}; save(); introFrom = current; introStep = 0; introSheet(); },
     'req-open': el => reqSheet(momById(el.dataset.id)),
-    'req-send': el => {
+    'req-send': async el => {
       const id = el.dataset.id, m = momById(id);
+      if (API.on) {
+        const r = await askMom(m, document.getElementById('req-text').value.trim(), false);
+        if (!r) return;
+        closeSheet(true);
+        if (r.chat) { go('chat-' + id); toast(`${m.name} тоже хотела познакомиться — чат открыт.`); return; }
+        rerender('[data-act="req-cancel"]'); toast(`Запрос отправлен. Когда ${m.name} его примет, откроется чат.`); return;
+      }
       S.requestsOut[id] = { text: document.getElementById('req-text').value.trim(), t: hhmm(now()) }; save();
       closeSheet(true); rerender('[data-act="req-cancel"]');
       toast(`Запрос отправлен. Когда ${m.name} его примет, откроется чат.`);
       later(3500, () => acceptOut(id));
     },
-    'req-cancel': el => { const m = momById(el.dataset.id); delete S.requestsOut[m.id]; save(); rerender('[data-act="req-open"]'); toast('Запрос отменён'); },
-    'req-accept': el => {
+    'req-cancel': async el => {
+      const m = momById(el.dataset.id);
+      if (API.on && S.requestsOut[m.id]) { try { await api('DELETE', `requests/${S.requestsOut[m.id].id}`); } catch (e) { if (e.status !== 404) { toast(apiErr(e)); return; } } }
+      delete S.requestsOut[m.id]; save(); rerender('[data-act="req-open"]'); toast('Запрос отменён'); },
+    'req-accept': async el => {
       const id = el.dataset.id, m = momById(id), r = S.requestsIn.find(x => x.mom === id);
+      if (API.on) {
+        try { await api('POST', `requests/${r.id}/accept`); } catch (e) { toast(e.status === 404 ? 'Запрос больше недоступен.' : apiErr(e)); }
+        await syncNearby(); rerender();
+        if (isContact(id)) toast(`Теперь можно переписываться с ${m.ins}`, { to: 'chat-' + id, label: 'Открыть чат' });
+        return;
+      }
       S.requestsIn = S.requestsIn.filter(x => x.mom !== id);
       if (!S.contacts.includes(id)) S.contacts.push(id);
       S.chats[id] = (S.chats[id] || []).concat({ who: id, text: r.text, t: r.t }); S.unread[id] = 1; save();
       rerender(); toast(`Теперь можно переписываться с ${m.ins}`, { to: 'chat-' + id, label: 'Открыть чат' });
     },
-    'req-decline': el => { const m = momById(el.dataset.id); S.requestsIn = S.requestsIn.filter(x => x.mom !== m.id); save(); rerender(); toast(`Запрос отклонён. ${m.name} об этом не узнает.`); },
+    'req-decline': async el => {
+      const m = momById(el.dataset.id), r = S.requestsIn.find(x => x.mom === m.id);
+      if (API.on && r) { try { await api('POST', `requests/${r.id}/decline`); } catch (e) { if (e.status !== 404) { toast(apiErr(e)); return; } } }
+      S.requestsIn = S.requestsIn.filter(x => x.mom !== m.id); save(); rerender(); toast(`Запрос отклонён. ${m.name} об этом не узнает.`); },
     'meet-rules': () => openSheet(`<h2 id="sheet-title">Как безопасно встретиться</h2><p>Пять правил перед первой прогулкой.</p>
       <ol class="rules">${['Сначала спишитесь в чате и договоритесь о месте.', 'Первую встречу назначайте днём в людном месте: в парке, во дворе, у входа в торговый центр.', 'Не отправляйте адрес, номер квартиры и подъезда.', 'Предупредите близких, с кем и где гуляете.', 'Если что-то насторожило, уйдите и пожалуйтесь: модератор разберётся в течение суток.'].map(t => `<li>${t}</li>`).join('')}</ol>
       <div class="btns"><button class="btn ghost" data-act="close-sheet">Закрыть правила</button></div>`),
@@ -2212,8 +2300,15 @@
         toast(`Встреча подтверждена. Позвали ${m.acc} завтра в 11:00.`, { to: 'walks', label: 'Открыть прогулки' });
       } else { save(); render(); toast('Хорошо, в следующий раз получится.'); }
     },
-    'join-now': el => {
+    'join-now': async el => {
       const id = el.dataset.id, m = momById(id);
+      if (!isContact(id) && API.on) {
+        // Not acquainted yet: ask her; she answers in her app.
+        const r = await askMom(m, 'Вижу, что вы гуляете. Можно к вам присоединиться?', true);
+        if (!r) return;
+        if (r.chat) { go('chat-' + id); toast(`${m.name} тоже хотела познакомиться — чат открыт.`); return; }
+        rerender(); toast(`Спросили ${m.acc}, можно ли присоединиться`); return;
+      }
       if (!isContact(id)) {
         // Not acquainted yet: ask first, she decides (in the prototype she agrees after a pause).
         S.requestsOut[id] = { text: 'Вижу, что вы гуляете. Можно к вам присоединиться?', t: hhmm(now()), join: true }; save(); rerender();
@@ -2241,8 +2336,8 @@
         try { await api(on ? 'PUT' : 'DELETE', `walks/${encodeURIComponent(id)}/going`); }
         catch (e) { toast(e.status === 404 ? 'Эту прогулку отменили.' : apiErr(e)); await syncNearby(); render(); return; }
         await syncNearby();
-        // The walk chat comes with the server chats; until then the toast only confirms.
-        toast(on ? `Вы записаны: ${dayLabel(w.day).toLowerCase()} в ${w.time}. ${w.addr ? 'Номер дома' : w.hasPin ? 'Точка' : 'Место'} — в карточке прогулки.` : 'Запись отменена');
+        if (on) toast(`Вы записаны: ${dayLabel(w.day).toLowerCase()} в ${w.time}`, { to: 'chat-g-' + id, label: 'Открыть чат прогулки' });
+        else toast('Запись отменена');
         const y = scrollY(); render(); scrollToY(y);
         document.querySelector(`[data-act="go-walk"][data-id="${id}"]`)?.focus({ preventScroll: true });
         return;
@@ -2362,12 +2457,23 @@
     later(2500, () => { addMsg(id, id, replies[id]); S.unread[id] = (S.unread[id] || 0) + 1; save(); });
     later(9000, () => { if (!S.meetAsk) { S.meetAsk = id; save(); if (['home', 'moms'].includes(current) && !sheetRoot.innerHTML) render(); } });
   };
-  const doSend = (id, force) => {
+  const doSend = async (id, force) => {
     const input = document.getElementById('msg'); const text = input.value.trim();
     if (!text) { input.focus(); return; }
     if (!force && ADDRESS.test(text)) {
       openSheet(`<h2 id="sheet-title">Похоже, это адрес</h2><p>Советуем не отправлять адрес и номер квартиры до личной встречи. Договоритесь о месте во дворе или в парке.</p>
         <div class="btns"><button class="btn" data-act="edit-msg">Изменить сообщение</button><button class="btn ghost" data-act="send-check" data-id="${esc(id)}">Отправить как есть</button></div>`, null, 'dialog');
+      return;
+    }
+    if (API.on) {
+      let r;
+      try { r = await api('POST', `chats/${chatIds[id]}/messages`, { text }); }
+      catch (e) { toast(MSG_ERR[e.code] || apiErr(e)); if (e.status === 404) { await syncNearby(); go('chats'); } return; }
+      (S.chats[id] = S.chats[id] || []).push(msgFrom(r.message)); delete S.msgDraft[id];
+      // «Иду к вам»: the first message after «Присоединиться» says she is coming.
+      if (S.joinIntent.includes(id)) { S.joinIntent = S.joinIntent.filter(x => x !== id); if (liveOf(id) && !S.joined.includes(id)) S.joined.push(id); }
+      save(); rerenderChat(); document.getElementById('msg')?.focus();
+      loadChat(id); // the server's order, with anything that came in meanwhile
       return;
     }
     addMsg(id, 'me', text); delete S.msgDraft[id]; save();

@@ -1,5 +1,5 @@
 // Кого мама видит. Одно правило на все списки: подтверждённые мамы с заполненной анкетой из того же города,
-// без блокировки в любую сторону; «Скрытые» — только пока гуляют. Свой район — мамы района и «всего города»;
+// без блокировки в любую сторону; «Скрытые» — только пока гуляют, а ещё тем, с кем у них чат, и той, кому сами отправили запрос. Свой район — мамы района и «всего города»;
 // остальные мамы города помечены near («соседний район») — приложение показывает их по фильтру «шире района».
 import type { SQL } from 'bun';
 import { join } from 'node:path';
@@ -15,7 +15,9 @@ export async function visibleMoms(sql: SQL, me: User, now: Date, only?: string) 
     where u.id <> ${me.id} and u.onboarded and u.verified_at is not null
       and (${only ?? null}::uuid is null or u.id = ${only ?? null}::uuid)
       and (u.city_id = ${me.city_id ?? null} or (${me.custom_city ?? null}::text is not null and lower(u.custom_city) = lower(${me.custom_city ?? null})))
-      and (u.visibility = 'plan' or w.user_id is not null)
+      and (u.visibility = 'plan' or w.user_id is not null
+        or exists (select 1 from chats c where c.kind = 'pair' and c.a = least(u.id, ${me.id}::uuid) and c.b = greatest(u.id, ${me.id}::uuid))
+        or exists (select 1 from requests r where r.from_user = u.id and r.to_user = ${me.id}))
       and not exists (select 1 from blocks b where (b.blocker = ${me.id} and b.blocked = u.id) or (b.blocker = u.id and b.blocked = ${me.id}))
     order by (w.user_id is null), (not (u.whole_city or ${me.whole_city} or u.district_id is not distinct from ${me.district_id ?? null})), u.created_at desc
     limit 300`;
