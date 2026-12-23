@@ -68,6 +68,7 @@
     walks: ico('<path d="M3 6h2.2l1.6 4"/><path d="M6.8 10H20a7 7 0 0 1-7 6H10a4 4 0 0 1-3.2-6z"/><path d="M13 10V4a6 6 0 0 1 6 6"/><circle cx="9" cy="19.5" r="1.6"/><circle cx="17" cy="19.5" r="1.6"/>'),
     chats: ico('<path d="M4 5h16v11H9.5L4 20z"/>'),
     list: ico('<path d="M10 6h10M10 12h10M10 18h10"/><path d="M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5M3.5 18l1.5 1.5 2.5-2.5"/>'),
+    moon: ico('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>'),
     user: ico('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'),
     check: ico('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
     back: ico('<path d="M15 5l-7 7 7 7"/>'),
@@ -1086,6 +1087,7 @@
         <button class="row link ${st === 'now' ? 'live-row' : ''}" data-act="status" aria-haspopup="dialog"><span class="row-ico" aria-hidden="true">${I.eye}</span><span class="grow"><h3>Ваш статус: ${VIS[st][0]}</h3><p>${st === 'now' ? `${esc(placeLabel(S.walking))}, ещё ${walkLeft()} мин. Нажмите, чтобы закончить или сменить статус.` : VIS[st][1]}</p></span>${chev}</button>
         ${row('walks', I.walks, 'Прогулки', next ? `Ближайшая: ${esc(dayLabel(next.day).toLowerCase())} в ${esc(next.time)}, ${esc(placeName(next))}` : 'Вы пока никуда не записались')}
         ${row('chats', I.chats, 'Чаты', chatLine, reqs || unread ? 'unread' : '')}
+        ${row('diary', I.moon, 'Дневник малыша', esc(dzLine()))}
         ${row('checklist', I.list, 'Первые 30 дней', `Документы и выплаты: сделано ${done} из ${all.length}`)}
         ${row('profile', I.user, 'Профиль', `${S.verified ? 'Подтверждён ' + verifierName(S.verifyBy) : 'Не подтверждён'}. Малыш: ${esc(kidsText())}`)}
       </div>
@@ -1371,7 +1373,7 @@
   const SCREENS = [['welcome', 'Приветствие'], ['login', 'Вход по телефону'], ['code', 'Код из SMS'], ['consent', 'Согласие на обработку данных'], ['verify', 'Подтверждение профиля'],
     ['city', 'Выбор города'], ['area', 'Район и видимость'], ['child', 'Возраст малыша'], ['about', 'О себе'], ['doc-policy', 'Документы'],
     ['intro', 'Подсказки при первом входе'], ['home', 'Главная'], ['moms', 'Поблизости: поиск и фильтры'], ['mom-anya', 'Профиль мамы'], ['mom-marina', 'Входящий запрос на знакомство'],
-    ['walks', 'Прогулки'], ['new-walk', 'Новая прогулка'], ['chats', 'Чаты и запросы'], ['chat-anya', 'Чат с мамой'], ['checklist', 'Первые 30 дней'], ['profile', 'Мой профиль']];
+    ['walks', 'Прогулки'], ['new-walk', 'Новая прогулка'], ['chats', 'Чаты и запросы'], ['chat-anya', 'Чат с мамой'], ['checklist', 'Первые 30 дней'], ['diary', 'Дневник малыша'], ['profile', 'Мой профиль']];
   // Регистрация идёт по шагам: вход → согласие → подтверждение → анкета. Ссылка дальше текущего шага ведёт на него.
   const FLOW = ['consent', 'verify', 'city', 'area', 'child', 'about'];
   const FREE = ['welcome', 'login', 'code', 'doc', 'checklist', 'refused'];
@@ -1420,7 +1422,7 @@
     closeSheet(true, navigating);
     navigating = false;
     clearInterval(resendTick);
-    const chrome = S.onboarded && ['home', 'moms', 'walks', 'chats', 'chat', 'new', 'checklist', 'profile', 'mom', 'city', 'area', 'about'].includes(base);
+    const chrome = S.onboarded && ['home', 'moms', 'walks', 'chats', 'chat', 'new', 'checklist', 'diary', 'profile', 'mom', 'city', 'area', 'about'].includes(base);
     // A demo profile filled for a visitor who opened an app screen directly must not pass for a real, verified account.
     const demoBar = chrome && S.demo ? `<p class="demo-bar" role="note">${I.info}<span>${DEMO_NOTE}</span></p>` : '';
     view.innerHTML = demoBar + (Object.hasOwn(V, base) ? V[base] : V.home)(id);
@@ -1430,7 +1432,7 @@
     side.hidden = !chrome;
     tabbar.hidden = !chrome || ['chat', 'new', 'city', 'area', 'about'].includes(base);
     const unread = Object.entries(S.unread).filter(([k]) => !S.blocked.includes(k)).reduce((a, [, b]) => a + (b || 0), 0) + S.requestsIn.filter(r => !S.blocked.includes(r.mom)).length;
-    const sec = { chat: 'chats', new: 'walks', mom: 'moms', checklist: 'home', city: 'profile', area: 'profile', about: 'profile' }[base] || base;
+    const sec = { chat: 'chats', new: 'walks', mom: 'moms', checklist: 'home', diary: 'home', city: 'profile', area: 'profile', about: 'profile' }[base] || base;
     tabbar.innerHTML = TABS.map(([k, l, ic, short]) => `<a class="tab ${sec === k ? 'on' : ''}" href="#${k}" ${sec === k ? 'aria-current="page"' : ''} ${short ? `aria-label="${l}"` : ''}>${ic}<span class="tl">${short || l}</span>${k === 'chats' && unread ? '<i class="dot" aria-label="Есть новые сообщения или запросы"></i>' : ''}</a>`).join('');
     sideNav.innerHTML = TABS.map(([k, l, ic]) => `<a class="${sec === k ? 'on' : ''}" href="#${k}" ${sec === k ? 'aria-current="page"' : ''}>${ic}${l}${k === 'chats' && unread ? `<span class="count" aria-label="Новых сообщений и запросов: ${unread}">${unread}</span>` : ''}</a>`).join('');
     scrollToY(0);
@@ -1817,6 +1819,180 @@
     toast('Прогулка создана. Её видят мамы вашего города.');
   };
 
+
+  // ---------- «Дневник малыша» ----------
+  // Pattern 10 — Activity feed (B): the buttons to log above, the day's entries below, newest first.
+  // Only on this phone (js/diary.js, key 'mf-diary'); nothing is sent to the server. No child's name anywhere: «Сын, 6 мес».
+  const Z = window.MR_DIARY;
+  let DZ = Z.load(), dzDay = 0;
+  const dzSave = () => Z.save(DZ);
+  const dzKid = () => Math.min(DZ.kid || 0, Math.max(0, S.children.length - 1));
+  const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+  const kidLabel = c => cap(kidAgeText(c));
+  const kidAge = c => { const n = ageMonths(c), y = Math.floor(n / 12), m = n % 12; return y ? `${y} ${plural(y, ['год', 'года', 'лет'])}${m ? ` ${m} мес` : ''}` : n ? `${n} мес` : 'первый месяц'; };
+  // He, she, or not said: «Уснул», «Уснула», «Малыш уснул».
+  const gv = (c, boy, girl, none) => c && c.sex === 'girl' ? girl : c && c.sex === 'boy' ? boy : none;
+  const SIDE = { L: 'левая', R: 'правая' }, SIDE_ACC = { L: 'левую', R: 'правую' };
+  const DIAPER = { wet: 'мокрый', dirty: 'грязный', both: 'мокрый и грязный' };
+  const tm = ms => hhmm(new Date(ms));
+  const dayStart = off => { const d = new Date(Date.now()); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - off); return d.getTime(); };
+  const atTime = (base, hm) => { const [h, m] = hm.split(':').map(Number), d = new Date(base); d.setHours(h, m, 0, 0); return d.getTime(); };
+  const dzTitle = e => ({ sleep: e.walk ? 'Сон на прогулке' : 'Сон', breast: 'Грудь', bottle: 'Бутылочка', diaper: 'Подгузник' })[e.kind];
+  const dzWhen = e => e.kind === 'sleep' ? (e.end == null ? `с ${tm(e.start)}` : `${tm(e.start)}–${tm(e.end)}`) : tm(e.start);
+  const dzMeta = (e, t) => {
+    if (e.kind === 'sleep') return e.end == null ? `спит ${Z.fmtDur(t - e.start)}` : Z.fmtDur(e.end - e.start);
+    if (e.kind === 'breast') {
+      const ms = Z.sideMs(e, t), on = Z.running(e) ? Z.lastSide(e).side : null;
+      const parts = ['L', 'R'].filter(k => ms[k] >= Z.MIN / 2 || k === on).map(k => `${SIDE[k]} ${Z.fmtDur(ms[k])}`);
+      return (parts.join(', ') || 'меньше минуты') + (on ? ', идёт' : '');
+    }
+    if (e.kind === 'bottle') return `${e.ml} мл, ${e.milk === 'formula' ? 'смесь' : 'грудное молоко'}`;
+    return DIAPER[e.diaper] || '';
+  };
+  const dzRow = (e, t) => `<button class="row link dz-row" data-act="dz-edit" data-id="${esc(e.id)}" data-kind="${e.kind}" aria-haspopup="dialog"><span class="dz-time">${dzWhen(e)}</span><span class="grow"><h3>${dzTitle(e)}</h3><p>${esc(dzMeta(e, t))}</p></span>${chev}</button>`;
+  const dzTotals = x => [
+    x.sleep ? `Сон ${Z.fmtDur(x.sleep)}` : 'Сна нет',
+    `${x.feeds} ${plural(x.feeds, ['кормление', 'кормления', 'кормлений'])}${x.feeds ? ` (${[x.breast ? `грудь ${Z.fmtDur(x.breast)}` : '', x.ml ? `${x.ml} мл` : ''].filter(Boolean).join(', ')})` : ''}`,
+    `${x.diapers} ${plural(x.diapers, ['подгузник', 'подгузника', 'подгузников'])}`
+  ].join(' · ');
+  const walkersNear = () => D.walkingNow.filter(w => !S.blocked.includes(w.mom) && momById(w.mom)).length;
+  // Now: asleep, feeding, or awake with the usual window for the age and, in the day, a nudge to go out.
+  const dzNow = (c, t, x) => {
+    if (x.sleep) return `<h2>Спит ${Z.fmtDur(t - x.sleep.start)}</h2><p>${gv(c, 'Уснул', 'Уснула', 'Уснул')} в ${tm(x.sleep.start)}${x.sleep.walk ? ', на прогулке' : ''}.</p>
+      <div class="btns"><button class="btn" data-act="dz-wake">${gv(c, 'Проснулся', 'Проснулась', 'Малыш проснулся')}</button></div>`;
+    if (x.breast) {
+      const s = Z.lastSide(x.breast), other = s.side === 'L' ? 'R' : 'L';
+      return `<h2>Кормит: ${SIDE[s.side]} грудь</h2><p>${Z.fmtDur(t - s.start)} · всего ${Z.fmtDur(Z.durationOf(x.breast, t))}</p>
+        <div class="btns"><button class="btn ghost" data-act="dz-switch">Сменить на ${SIDE_ACC[other]}</button><button class="btn" data-act="dz-stop">Закончить кормление</button></div>`;
+    }
+    const range = c ? Z.wakeRange(ageMonths(c)) : null, awake = x.wokeAt == null ? null : t - x.wokeAt, hr = new Date(t).getHours();
+    let walk = '';
+    if (range && awake != null && awake < (range[1] - 30) * Z.MIN && hr >= 8 && hr < 19 && status() !== 'now') {
+      const left = range[0] * Z.MIN - awake, n = walkersNear();
+      walk = `<p class="dz-walk">Хорошее время для прогулки: ${left >= 20 * Z.MIN ? `до следующего сна обычно ещё ${Z.fmtDur(left)}` : 'малыш может уснуть в коляске'}. <a href="#moms">${n ? `Сейчас гуляют ${n} ${plural(n, ['мама', 'мамы', 'мам'])} рядом` : 'Кто гуляет рядом'}</a></p>`;
+    }
+    return `<h2>${awake != null ? `Не спит ${Z.fmtDur(awake)}` : 'Сейчас'}</h2>
+      <p>${range ? `В ${kidAge(c)} обычно ${Z.fmtRange(range)} — это ориентир, у каждого малыша свой ритм.` : 'Укажите возраст малыша в профиле — подскажем, сколько он обычно бодрствует.'}${awake == null && range ? ' Отметьте сон — посчитаем, сколько малыш не спит.' : ''}</p>${walk}`;
+  };
+  // One line for Главная.
+  const dzLine = () => {
+    const t = Date.now(), x = Z.nowOf(DZ.entries, dzKid(), t);
+    if (x.sleep) return `Спит ${Z.fmtDur(t - x.sleep.start)}`;
+    if (x.breast) return `Кормление идёт: ${SIDE[Z.lastSide(x.breast).side]} грудь`;
+    const parts = [x.wokeAt != null ? `не спит ${Z.fmtDur(t - x.wokeAt)}` : '', x.lastFeed ? `кормление ${Z.fmtDur(t - Z.endOf(x.lastFeed, t))} назад` : '', x.lastDiaper ? `подгузник ${Z.fmtDur(t - x.lastDiaper.start)} назад` : ''].filter(Boolean);
+    return parts.length ? cap(parts.join(' · ')) : 'Сон, кормление и подгузники — записи только на этом телефоне';
+  };
+  V.diary = () => {
+    const t = Date.now(), k = dzKid(), c = S.children[k], from = dayStart(dzDay), to = from + Z.DAY;
+    const x = Z.nowOf(DZ.entries, k, t), list = Z.dayEntries(DZ.entries, k, from, to, t);
+    const sleepBtn = gv(c, 'Уснул', 'Уснула', 'Малыш уснул');
+    return `<div class="scr diary">
+      <div class="top"><a class="back" href="#home">${I.back}Главная</a></div>
+      <div class="head"><div><h1>Дневник малыша</h1><p>Сон, кормление и подгузники. Записи хранятся только на этом телефоне.</p></div></div>
+      ${S.children.length > 1 ? `<div class="chips dz-kids" role="group" aria-label="Чей дневник">${S.children.map((ch, i) => `<button class="chip ${i === k ? 'on' : ''}" data-act="dz-kid" data-v="${i}" aria-pressed="${i === k}">${esc(kidLabel(ch))}</button>`).join('')}</div>` : ''}
+      ${S.children.length ? '' : `<div class="note">${I.info}<div class="grow">Укажите возраст малыша — по нему подскажем, сколько он обычно бодрствует. <a href="#child">Указать возраст</a></div></div>`}
+      <section class="dz-now" id="dz-now" aria-label="Сейчас">${dzNow(c, t, x)}</section>
+      <div class="dz-actions">
+        ${x.sleep ? '' : `<button class="btn ghost" data-act="dz-sleep">${I.moon}${sleepBtn}</button>`}
+        <button class="btn ghost" data-act="dz-feed" aria-haspopup="dialog">Кормление</button>
+        <button class="btn ghost" data-act="dz-diaper" aria-haspopup="dialog">Подгузник</button>
+      </div>
+      <div class="seg" role="group" aria-label="За какой день">${[[0, 'Сегодня'], [1, 'Вчера']].map(([v, l]) => `<button aria-pressed="${dzDay === v}" data-act="dz-day" data-v="${v}">${l}</button>`).join('')}</div>
+      <p class="dz-totals" id="dz-totals">${dzTotals(Z.dayTotals(DZ.entries, k, from, to, t))}</p>
+      <div class="group" id="dz-feed">${list.length ? list.map(e => dzRow(e, t)).join('')
+        : `<div class="empty"><h3>Записей за этот день пока нет</h3><p>Нажмите «${sleepBtn}», «Кормление» или «Подгузник», когда это случится.</p></div>`}</div>
+      <p class="hint">Подсказки о сне — ориентир, а не медицинская норма. Если что-то тревожит в сне или кормлении, спросите педиатра.</p>
+    </div>`;
+  };
+  const dzStopBreast = (k, t) => DZ.entries.forEach(e => { if (e.kid === k && e.kind === 'breast' && Z.running(e)) Z.lastSide(e).end = t; });
+  const dzEntry = id => DZ.entries.find(e => e.id === id);
+  const field = (id, label, input, err) => `<div class="field"><label for="${id}">${label}</label>${input}<p class="err" id="${id}-err" hidden>${err || ''}</p></div>`;
+  const timeInput = (id, ms) => `<input id="${id}" class="input" type="time" value="${ms == null ? '' : tm(ms)}" data-req="${id}-err" aria-describedby="${id}-err">`;
+  // Minutes of a side may stay empty (that is 0): such a field is checked on save only.
+  const numInput = (id, v, max, optional) => `<input id="${id}" class="input" type="number" inputmode="numeric" min="0" max="${max}" value="${v == null ? '' : v}" data-req="${id}-err"${optional ? ' data-optional="1"' : ''} aria-describedby="${id}-err">`;
+  const pickRows = (name, items, on, label) => `<span class="lbl" id="${name}-lbl">${label}</span><div class="group" role="radiogroup" aria-labelledby="${name}-lbl">${items.map(([v, l]) => `<label class="row vis pick"><input type="radio" name="${name}" value="${v}"${v === on ? ' checked' : ''}><span class="mark" aria-hidden="true"></span><span class="grow"><h3>${l}</h3></span></label>`).join('')}</div>`;
+  const MILK = [['breast', 'Грудное молоко'], ['formula', 'Смесь']], DIAPERS = [['wet', 'Мокрый'], ['dirty', 'Грязный'], ['both', 'Мокрый и грязный']];
+  const dzMlOf = input => { const v = Number(input.value); return Number.isInteger(v) && v >= 1 && v <= 500 ? v : (fieldErr(input, 'Укажите объём от 1 до 500 мл.'), null); };
+  const dzMinOf = input => { const v = input.value === '' ? 0 : Number(input.value); return Number.isInteger(v) && v >= 0 && v <= 180 ? v : (fieldErr(input, 'От 0 до 180 минут.'), null); };
+  const dzFeedSheet = () => {
+    const x = Z.nowOf(DZ.entries, dzKid(), Date.now()), b = x.lastBreast;
+    const last = b ? `<p>В прошлый раз — ${SIDE[Z.lastSide(b).side]}, ${Z.fmtDur(Date.now() - Z.endOf(b, Date.now()))} назад.</p>` : '';
+    return `<h2 id="sheet-title">Кормление</h2>${last}
+      <div class="dz-pick"><button class="btn ghost" data-act="dz-breast" data-side="L">Левая грудь</button><button class="btn ghost" data-act="dz-breast" data-side="R">Правая грудь</button><button class="btn ghost" data-act="dz-bottle" aria-haspopup="dialog">Бутылочка</button></div>
+      <p class="hint">Грудь — с таймером: сторону можно сменить во время кормления.</p>
+      <div class="btns"><button class="btn ghost" data-act="close-sheet">Отмена</button></div>`;
+  };
+  const dzBottleSheet = () => {
+    const last = DZ.entries.filter(e => e.kid === dzKid() && e.kind === 'bottle').sort((a, b) => b.start - a.start)[0];
+    return `<h2 id="sheet-title">Бутылочка</h2>
+      ${field('dz-ml', 'Сколько, мл', numInput('dz-ml', last ? last.ml : '', 500), 'Укажите объём от 1 до 500 мл.')}
+      ${pickRows('dz-milk', MILK, last ? last.milk : 'breast', 'Что в бутылочке')}
+      <div class="btns"><button class="btn ghost" data-act="close-sheet">Отмена</button><button class="btn" data-act="dz-bottle-save">Записать</button></div>`;
+  };
+  const dzDiaperSheet = () => `<h2 id="sheet-title">Подгузник</h2><p>Запишем на ${tm(Date.now())}.</p>
+    <div class="dz-pick">${DIAPERS.map(([v, l]) => `<button class="btn ghost" data-act="dz-diaper-log" data-v="${v}">${l}</button>`).join('')}</div>
+    <div class="btns"><button class="btn ghost" data-act="close-sheet">Отмена</button></div>`;
+  const dzEditSheet = e => {
+    const run = Z.running(e), t = Date.now();
+    let body = '';
+    if (e.kind === 'sleep') body = field('dz-start', gv(S.children[e.kid], 'Уснул', 'Уснула', 'Уснул'), timeInput('dz-start', e.start), 'Укажите время.')
+      + (run ? '<p class="hint">Сон идёт — конец отметится кнопкой «Проснулся».</p>' : field('dz-end', gv(S.children[e.kid], 'Проснулся', 'Проснулась', 'Проснулся'), timeInput('dz-end', e.end), 'Укажите время.'))
+      + `<label class="row vis pick check"><input type="checkbox" id="dz-walk"${e.walk ? ' checked' : ''}><span class="mark" aria-hidden="true"></span><span class="grow"><h3>Сон на прогулке</h3></span></label>`;
+    else if (e.kind === 'breast') {
+      const ms = Z.sideMs(e, t);
+      body = field('dz-start', 'Начало', timeInput('dz-start', e.start), 'Укажите время.')
+        + (run ? '<p class="hint">Кормление идёт — минуты посчитает таймер.</p>' : field('dz-left', 'Левая грудь, минут', numInput('dz-left', Math.round(ms.L / Z.MIN), 180, true)) + field('dz-right', 'Правая грудь, минут', numInput('dz-right', Math.round(ms.R / Z.MIN), 180, true)));
+    } else if (e.kind === 'bottle') body = field('dz-start', 'Время', timeInput('dz-start', e.start), 'Укажите время.') + field('dz-ml', 'Сколько, мл', numInput('dz-ml', e.ml, 500), 'Укажите объём от 1 до 500 мл.')
+      + pickRows('dz-milk', MILK, e.milk, 'Что в бутылочке');
+    else body = field('dz-start', 'Время', timeInput('dz-start', e.start), 'Укажите время.') + pickRows('dz-dkind', DIAPERS, e.diaper, 'Какой подгузник');
+    return `<h2 id="sheet-title">${dzTitle(e)}, ${dzWhen(e)}</h2>${body}
+      <div class="btns"><button class="btn ghost" data-act="close-sheet">Отмена</button><button class="btn" data-act="dz-save" data-id="${esc(e.id)}">Сохранить</button></div>
+      <button class="btn danger-ghost dz-del" data-act="dz-del" data-id="${esc(e.id)}" aria-haspopup="dialog">Удалить запись</button>`;
+  };
+  // The times she typed: a start later than now was yesterday; an end before the start is the next morning.
+  const dzApply = e => {
+    const t = Date.now(), sIn = document.getElementById('dz-start');
+    if (!sIn.value) return fieldErr(sIn, 'Укажите время.');
+    let start = atTime(e.start, sIn.value);
+    if (start > t) start -= Z.DAY;
+    if (e.kind === 'sleep') {
+      const eIn = document.getElementById('dz-end');
+      let end = e.end;
+      if (eIn) {
+        if (!eIn.value) return fieldErr(eIn, 'Укажите время.');
+        end = atTime(start, eIn.value);
+        if (end <= start) end += Z.DAY;
+        if (end > t) return fieldErr(eIn, 'Это позже, чем сейчас — проверьте время.');
+      }
+      e.start = start; e.end = end; e.walk = document.getElementById('dz-walk').checked;
+      return true;
+    }
+    if (e.kind === 'breast') {
+      if (Z.running(e)) { const d = start - e.start; e.start = start; e.sides.forEach(s => { s.start += d; if (s.end != null) s.end += d; }); return true; }
+      const lIn = document.getElementById('dz-left'), rIn = document.getElementById('dz-right');
+      const L = dzMinOf(lIn); if (L == null) return false;
+      const Rm = dzMinOf(rIn); if (Rm == null) return false;
+      if (!L && !Rm) return fieldErr(lIn, 'Укажите минуты хотя бы для одной стороны.');
+      const order = e.sides[0].side === 'R' ? [['R', Rm], ['L', L]] : [['L', L], ['R', Rm]];
+      let at = start; e.start = start; e.sides = [];
+      for (const [side, m] of order) if (m) { e.sides.push({ side, start: at, end: at + m * Z.MIN }); at += m * Z.MIN; }
+      return true;
+    }
+    if (e.kind === 'bottle') {
+      const ml = dzMlOf(document.getElementById('dz-ml')); if (ml == null) return false;
+      e.start = start; e.ml = ml; e.milk = (document.querySelector('input[name="dz-milk"]:checked') || {}).value || 'breast';
+      return true;
+    }
+    e.start = start; e.diaper = (document.querySelector('input[name="dz-dkind"]:checked') || {}).value || e.diaper;
+    return true;
+  };
+  // A redraw by the clock keeps the focus where it was.
+  const rerenderKeep = () => {
+    const a = document.activeElement, d = a && a.dataset;
+    const sel = d && d.act ? `[data-act="${d.act}"]${d.v != null ? `[data-v="${d.v}"]` : ''}${d.id ? `[data-id="${d.id}"]` : ''}` : a && a.getAttribute && a.getAttribute('href') ? `[href="${a.getAttribute('href')}"]` : null;
+    rerender(sel);
+  };
+
   // ---------- actions ----------
   // Sign-in with the server: the code is sent and checked there.
   const sendCode = async (input, phone, path, body, extra) => {
@@ -1858,11 +2034,13 @@
       if (API.on) { try { await api('DELETE', 'me'); } catch (e) { if (e.status !== 401) { toast(apiErr(e)); return; } } }
       timers.forEach(clearTimeout); timers.length = 0;
       try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
+      Z.clear(); DZ = Z.fresh();
       S = fresh(); draft = {}; closeSheet(true); toastRoot.innerHTML = '';
       go('welcome'); toast('Аккаунт удалён');
     },
     'reset-confirm': () => {
       timers.forEach(clearTimeout); timers.length = 0;
+      Z.clear(); DZ = Z.fresh();
       S = fresh(); save(); draft = {}; closeSheet(true); toastRoot.innerHTML = '';
       go('welcome');
       toast('Данные прототипа сброшены');
@@ -2393,6 +2571,65 @@
       rerender(); (document.querySelector('[data-act="wtab"][aria-pressed="true"]') || view).focus({ preventScroll: true });
       toast('Прогулка убрана из списка');
     },
+    // «Дневник малыша»
+    'dz-kid': el => { DZ.kid = +el.dataset.v; dzSave(); rerender(`[data-act="dz-kid"][data-v="${el.dataset.v}"]`); },
+    'dz-day': el => { dzDay = +el.dataset.v; rerender(`[data-act="dz-day"][data-v="${dzDay}"]`); },
+    'dz-sleep': () => {
+      // A sleep stops a feed that is still running; a sleep during «Гуляю сейчас» is a sleep on the walk.
+      const t = Date.now(), k = dzKid();
+      dzStopBreast(k, t);
+      DZ.entries.push({ id: Z.newId(), kid: k, kind: 'sleep', start: t, end: null, walk: status() === 'now' });
+      dzSave(); rerender('[data-act="dz-wake"]');
+    },
+    'dz-wake': () => {
+      const t = Date.now(), x = Z.nowOf(DZ.entries, dzKid(), t);
+      if (x.sleep) { x.sleep.end = t; dzSave(); toast(`Сон записан: ${Z.fmtDur(t - x.sleep.start)}`); }
+      rerender('[data-act="dz-sleep"]');
+    },
+    'dz-feed': () => openSheet(dzFeedSheet(), '.sheet [data-act="dz-breast"]'),
+    'dz-breast': el => {
+      const t = Date.now(), k = dzKid();
+      dzStopBreast(k, t);
+      DZ.entries.push({ id: Z.newId(), kid: k, kind: 'breast', start: t, sides: [{ side: el.dataset.side, start: t, end: null }] });
+      dzSave(); closeSheet(true); rerender('[data-act="dz-stop"]');
+    },
+    'dz-switch': () => {
+      const t = Date.now(), x = Z.nowOf(DZ.entries, dzKid(), t);
+      if (x.breast) { const s = Z.lastSide(x.breast); s.end = t; x.breast.sides.push({ side: s.side === 'L' ? 'R' : 'L', start: t, end: null }); dzSave(); }
+      rerender('[data-act="dz-switch"]');
+    },
+    'dz-stop': () => { dzStopBreast(dzKid(), Date.now()); dzSave(); rerender('[data-act="dz-feed"]'); toast('Кормление записано'); },
+    'dz-bottle': () => openSheet(dzBottleSheet(), '#dz-ml'),
+    'dz-bottle-save': () => {
+      const ml = dzMlOf(document.getElementById('dz-ml'));
+      if (ml == null) return;
+      const milk = (document.querySelector('input[name="dz-milk"]:checked') || {}).value || 'breast';
+      DZ.entries.push({ id: Z.newId(), kid: dzKid(), kind: 'bottle', start: Date.now(), ml, milk });
+      dzSave(); closeSheet(true); rerender('[data-act="dz-feed"]'); toast(`Бутылочка записана: ${ml} мл`);
+    },
+    'dz-diaper': () => openSheet(dzDiaperSheet(), '.sheet [data-act="dz-diaper-log"]'),
+    'dz-diaper-log': el => {
+      DZ.entries.push({ id: Z.newId(), kid: dzKid(), kind: 'diaper', start: Date.now(), diaper: el.dataset.v });
+      dzSave(); closeSheet(true); rerender('[data-act="dz-diaper"]'); toast(`Подгузник записан: ${DIAPER[el.dataset.v]}`);
+    },
+    'dz-edit': el => { const e = dzEntry(el.dataset.id); if (e) openSheet(dzEditSheet(e), '#dz-start'); },
+    'dz-save': el => {
+      const e = dzEntry(el.dataset.id);
+      if (!e) { closeSheet(true); return; }
+      const copy = JSON.parse(JSON.stringify(e));
+      if (dzApply(copy) !== true) return;
+      Object.assign(e, copy); dzSave(); closeSheet(true); rerender(); toast('Запись исправлена');
+    },
+    'dz-del': el => {
+      const e = dzEntry(el.dataset.id);
+      if (!e) return;
+      openSheet(`<h2 id="sheet-title">Удалить запись «${esc(`${dzTitle(e)}, ${dzMeta(e, Date.now())}, ${dzWhen(e)}`)}»?</h2><p>Её нельзя будет вернуть.</p>
+        <div class="btns"><button class="btn ghost" data-act="close-sheet" id="sheet-cancel">Оставить запись</button><button class="btn danger" data-act="dz-del-confirm" data-id="${esc(e.id)}">Удалить запись</button></div>`, '#sheet-cancel', 'dialog');
+    },
+    'dz-del-confirm': el => {
+      DZ.entries = DZ.entries.filter(e => e.id !== el.dataset.id); dzSave();
+      closeSheet(true); rerender('[data-act="dz-diaper"]'); toast('Запись удалена');
+    },
     'discard-walk': () => { S.walkDraft = null; save(); render(); toast('Черновик очищен'); },
     'create-walk': () => {
       const d = S.walkDraft, time = document.getElementById('nw-time');
@@ -2567,7 +2804,8 @@
     const t = e.target;
     if (t.id === 'phone') { if (!validPhone(t.value)) fieldErr(t, PHONE_ERR, false); }
     else if (t.id === 'pl-detail') { if (detailBad(t.value.trim())) detailErr(DETAIL_ERR, false); }
-    else if (t.dataset && t.dataset.req && !t.value.trim()) showErr(t, true);
+    else if (t.id === 'dz-ml' && t.value.trim()) { const v = Number(t.value); if (!Number.isInteger(v) || v < 1 || v > 500) fieldErr(t, 'Укажите объём от 1 до 500 мл.', false); }
+    else if (t.dataset && t.dataset.req && !t.dataset.optional && !t.value.trim()) showErr(t, true);
   });
   document.addEventListener('focusin', e => { const t = e.target; if (!keepErr && t.dataset && t.dataset.req && t.getAttribute('aria-invalid') === 'true') showErr(t, false); });
   document.addEventListener('submit', e => {
@@ -2679,6 +2917,7 @@
     if (S.walking && Date.now() > S.walking.until) { S.walking = null; if (S.answered && !API.on) S.meetAsk = 'anya'; save(); if (['home', 'moms'].includes(current) && !sheetRoot.innerHTML) render(); }
     // With the server: «ещё N мин» and who is still walking come from it once a minute, even without a live update.
     if (API.on && S.onboarded && booted && Date.now() - lastSync > 55000) { lastSync = Date.now(); onLive(); }
+    if (['diary', 'home'].includes(current) && S.onboarded && !sheetRoot.innerHTML && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) rerenderKeep();
   };
   let lastSync = Date.now();
   tick(); setInterval(tick, 30000);
