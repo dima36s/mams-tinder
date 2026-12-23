@@ -14,6 +14,7 @@ test('applies every migration to an empty database', async () => {
   expect(applied).toContain('003_nearby');
   expect(applied).toContain('004_walks');
   expect(applied).toContain('005_chats');
+  expect(applied).toContain('006_walk_cancel');
   const tables = await sql`select table_name from information_schema.tables where table_schema = 'public' order by 1`;
   expect(tables.map((t: { table_name: string }) => t.table_name)).toEqual(['blocks', 'chat_reads', 'chats', 'cities', 'districts', 'login_codes', 'messages', 'own_places', 'place_reports', 'reports', 'requests', 'schema_migrations', 'sessions', 'users', 'walk_going', 'walking', 'walks']);
 });
