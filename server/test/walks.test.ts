@@ -118,6 +118,24 @@ test('only the host cancels a walk; a past walk leaves the list three hours afte
   expect((await list('b')).some((x: any) => x.id === next.body.walk.id)).toBe(false);
 });
 
+test('a cancelled walk stays, marked, for the host and those who signed up, with its chat', async () => {
+  const id = (await M.a.d.post('/api/walks', walk({ at: at(5), title: 'Отменим' }))).body.walk.id;
+  await M.b.d.put(`/api/walks/${id}/going`);
+  expect((await M.a.d.del(`/api/walks/${id}`)).status).toBe(200);
+  expect((await list('a')).find((x: any) => x.id === id)).toMatchObject({ cancelled: true });
+  expect((await list('b')).find((x: any) => x.id === id)).toMatchObject({ cancelled: true, going: [M.a.id, M.b.id] });
+  // Moms who did not sign up no longer see it, and cannot sign up.
+  expect((await list('c')).some((x: any) => x.id === id)).toBe(false);
+  expect((await M.c.d.put(`/api/walks/${id}/going`)).status).toBe(404);
+  // The chat stays: they can agree on another day.
+  const chat = (await M.b.d.get('/api/chats')).body.chats.find((c: any) => c.walk === id);
+  expect((await M.b.d.post(`/api/chats/${chat.id}/messages`, { text: 'Давайте в пятницу?' })).status).toBe(200);
+  expect((await M.a.d.del(`/api/walks/${id}`)).status).toBe(200);
+  // Leaving a cancelled walk takes it off her list.
+  expect((await M.b.d.del(`/api/walks/${id}/going`)).status).toBe(200);
+  expect((await list('b')).some((x: any) => x.id === id)).toBe(false);
+});
+
 // ---------- Свои места района ----------
 test('an own place is seen by the moms of the same district, with who named it', async () => {
   const r = await M.a.d.post('/api/places', { name: 'сквер у ДК', x: 100, y: 120 });
@@ -183,4 +201,7 @@ test('ten upcoming walks per mom at most', async () => {
   const r = await x.d.post('/api/walks', walk({ at: at(20) }));
   expect(r.status).toBe(409);
   expect(r.body.error).toBe('walks_max');
+  // A cancelled walk does not count.
+  await x.d.del(`/api/walks/${(await x.d.get('/api/walks')).body.walks.find((w: any) => w.host === x.id).id}`);
+  expect((await x.d.post('/api/walks', walk({ at: at(20) }))).status).toBe(200);
 });

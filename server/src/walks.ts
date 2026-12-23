@@ -37,16 +37,18 @@ const houseOf = async (siteDir: string, scheme: string | null, street: string, h
   (await fileOf(siteDir, scheme))?.houses.get(R.streetKey(street))?.get(R.houseKey(house));
 
 // The walks a mom may see: hosts of her city who do not block her either way (and she them), from three hours ago on.
+// A cancelled walk only for its host and those who signed up.
 async function visibleWalks(ctx: Ctx, me: User, only?: string) {
   const now = ctx.cfg.now();
   return ctx.sql`
-    select w.*, coalesce(array_agg(g.mom order by g.joined_at) filter (where g.mom is not null), '{}') as going_ids,
+    select w.*, coalesce(array_agg(g.mom order by g.mom = w.host desc, g.joined_at, g.mom) filter (where g.mom is not null), '{}') as going_ids,
            h.whole_city as h_whole, h.district_id as h_district
     from walks w
     join users h on h.id = w.host
     left join walk_going g on g.walk = w.id
     where w.starts_at > ${new Date(now.getTime() - 3 * H)}
       and (${only ?? null}::uuid is null or w.id = ${only ?? null}::uuid)
+      and (w.cancelled_at is null or w.host = ${me.id} or exists (select 1 from walk_going mg where mg.walk = w.id and mg.mom = ${me.id}))
       and (w.host = ${me.id} or (
         (h.city_id = ${me.city_id ?? null} or (${me.custom_city ?? null}::text is not null and lower(h.custom_city) = lower(${me.custom_city ?? null})))
         and not exists (select 1 from blocks b where (b.blocker = ${me.id} and b.blocked = w.host) or (b.blocker = w.host and b.blocked = ${me.id}))))
@@ -65,7 +67,7 @@ async function walkOf(ctx: Ctx, w: Record<string, any>, me: User) {
     pin: inside ? pin : null,
     area: pin && !inside ? areaOf(pin.x, pin.y, await scaleOf(ctx.siteDir, w.scheme)) : null,
     addr: w.street === null ? null : inside ? { s: w.street, n: w.house, x: w.addr_x, y: w.addr_y } : { s: w.street },
-    scheme: w.scheme, detail: w.detail, age: w.age, indoor: w.indoor, going,
+    scheme: w.scheme, detail: w.detail, age: w.age, indoor: w.indoor, going, cancelled: w.cancelled_at !== null,
     near: !(me.whole_city || w.h_whole || w.h_district === me.district_id)
   };
 }
@@ -93,7 +95,7 @@ export const walkRoutes: RouteDef[] = [
     const detail = safeShort(b.detail, R.DETAIL_LEN, 'detail');
     const places = ['zone', 'pin', 'addr'].filter(k => b[k] !== undefined && b[k] !== null);
     if (places.length !== 1) fail(400, 'bad_place');
-    const [{ n }] = await ctx.sql`select count(*)::int as n from walks where host = ${me.id} and starts_at > ${new Date(now.getTime() - 3 * H)}`;
+    const [{ n }] = await ctx.sql`select count(*)::int as n from walks where host = ${me.id} and cancelled_at is null and starts_at > ${new Date(now.getTime() - 3 * H)}`;
     if (n >= WALKS_MAX) fail(409, 'walks_max');
     const scheme = schemeOf(me);
     let zone: string | null = null, placeName: string | null = null, pin: { x: number; y: number } | null = null, street: string | null = null, house: string | null = null;
@@ -134,8 +136,9 @@ export const walkRoutes: RouteDef[] = [
   ['DELETE', '/api/walks/:id', 'member', async ctx => {
     const me = ctx.user!, id = ctx.params.id;
     if (!UUID.test(id)) fail(404, 'not_found');
-    const gone = await ctx.sql`delete from walks where id = ${id} and host = ${me.id} returning id`;
-    if (!gone.length) fail(404, 'not_found');
+    // Cancelled, not deleted: those who signed up see it marked, and its chat stays.
+    const done = await ctx.sql`update walks set cancelled_at = coalesce(cancelled_at, ${ctx.cfg.now()}) where id = ${id} and host = ${me.id} returning id`;
+    if (!done.length) fail(404, 'not_found');
     await tellWalks(ctx, me);
     return json({ ok: true });
   }],
@@ -145,6 +148,7 @@ export const walkRoutes: RouteDef[] = [
     if (!UUID.test(id)) fail(404, 'not_found');
     const [w] = await visibleWalks(ctx, me, id);
     if (!w) fail(404, 'not_found');
+    if (w.cancelled_at) fail(409, 'cancelled');
     await ctx.sql`insert into walk_going (walk, mom, joined_at) values (${id}, ${me.id}, ${ctx.cfg.now()}) on conflict do nothing`;
     await tellWalks(ctx, me);
     return json({ ok: true });

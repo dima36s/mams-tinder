@@ -278,7 +278,7 @@
     const at = new Date(x.at), me = id => id === S.meId ? 'me' : id, here = !!G && x.scheme === G.id;
     return { id: x.id, day: dayOff(at), time: hhmm(at), title: x.title, zone: knownZone(x.zone) ? x.zone : null, place: knownZone(x.zone) ? '' : x.place || '',
       pin: here ? x.pin || null : null, hasPin: !!(x.pin || x.area), addr: x.addr ? (here ? x.addr : { s: x.addr.s, n: x.addr.n }) : null, detail: x.detail || '', host: me(x.host), age: x.age,
-      going: (x.going || []).map(me), indoor: !!x.indoor };
+      going: (x.going || []).map(me), indoor: !!x.indoor, cancelled: !!x.cancelled };
   };
   const placeFrom = x => ({ id: x.id, name: x.name, x: x.x, y: x.y, by: x.mine ? 'me' : x.by, byName: x.byName || '', dist: placeKey() });
   // When a walk starts: the chosen day from today, at the chosen time, in this phone's time zone.
@@ -320,9 +320,9 @@
         D.walks = walks.filter(x => x.host !== 'me'); S.myWalks = walks.filter(x => x.host === 'me');
         S.going = walks.filter(x => x.going.includes('me')).map(x => x.id);
         const accepted = applyChats(ch.chats, rq);
-        const gone = was.filter(x => !walks.some(y => y.id === x.id) && new Date(walkAt(x.day, x.time)) > now());
+        const gone = was.filter(x => !x.cancelled && !walks.some(y => y.id === x.id && !y.cancelled) && new Date(walkAt(x.day, x.time)) > now());
         save();
-        for (const x of gone) toast(`Прогулку «${x.title}» отменили`, { to: 'walks', label: 'Открыть прогулки' });
+        for (const x of gone) toast(`Прогулку «${x.title}» отменили`, walks.some(y => y.id === x.id) ? { to: 'chat-g-' + x.id, label: 'Открыть чат' } : { to: 'walks', label: 'Открыть прогулки' });
         for (const id of accepted) { const mm = momById(id); if (mm) toast(`${mm.name} приняла запрос. Теперь можно писать.`, { to: 'chat-' + id, label: 'Открыть чат' }); }
         return true;
       } catch (e) { if (e.status === 401) { liveClose(); signedOutLocal(); go('welcome'); } return false; }
@@ -614,27 +614,29 @@
 
   // A walk at a point: the point itself is shown only to those who signed up (and the host); others see the detail.
   const walkItem = (w, preview) => {
-    const mine = w.host === 'me', going = S.going.includes(w.id) || mine;
+    const mine = w.host === 'me', going = S.going.includes(w.id) || mine, off = !!w.cancelled && !preview;
     const others = (w.going || []).filter(id => id !== 'me'), people = others.map(momById).filter(Boolean);
     const n = others.length + (going ? 1 : 0);
-    const action = mine ? (preview ? '<span class="small muted">Вы организатор</span>' : `<button class="btn sm danger-ghost" data-act="walk-cancel" data-id="${w.id}" aria-haspopup="dialog">Отменить прогулку</button>`)
+    // Cancelled: the chat stays to agree on another day; a mom who signed up can take it off her list.
+    const action = off ? (mine ? `<a class="btn sm ghost" href="#chat-g-${w.id}">Чат прогулки</a>` : `<button class="btn sm ghost" data-act="walk-hide" data-id="${w.id}">Убрать из списка</button>`)
+      : mine ? (preview ? '<span class="small muted">Вы организатор</span>' : `<button class="btn sm danger-ghost" data-act="walk-cancel" data-id="${w.id}" aria-haspopup="dialog">Отменить прогулку</button>`)
       : going ? `<button class="btn sm ghost" data-act="go-walk" data-id="${w.id}">Отменить запись</button>`
         : `<button class="btn sm" data-act="go-walk" data-id="${w.id}">Записаться</button>`;
-    const point = w.addr ? (preview ? '<p class="small muted">Номер дома увидят только записавшиеся.</p>'
+    const point = off ? '' : w.addr ? (preview ? '<p class="small muted">Номер дома увидят только записавшиеся.</p>'
         : going ? (w.addr.x != null ? `<button class="back pin-link" data-act="walk-pin" data-id="${w.id}" aria-haspopup="dialog">${I.near}Показать на карте</button>` : '')
           : '<p class="small muted">Номер дома откроется после записи.</p>')
       : !(w.pin || w.hasPin) || w.zone ? ''
       : preview ? '<p class="small muted">Точку увидят только записавшиеся.</p>'
         : going ? (w.pin ? `<button class="back pin-link" data-act="walk-pin" data-id="${w.id}" aria-haspopup="dialog">${I.near}Показать точку</button>` : '<p class="small muted">Точка отмечена на схеме другого района.</p>')
           : '<p class="small muted">Точное место откроется после записи.</p>';
-    return `<div class="walk">
+    return `<div class="walk${off ? ' off' : ''}">
       <time>${esc(w.time)}</time>
       <div>
-        <h3>${esc(w.title)}</h3>
+        ${off ? '<span class="off-mark">Отменена</span>' : ''}<h3>${esc(w.title)}</h3>
         <p>${esc(placeLabel(w, going) || 'Место не выбрано')}, дети ${esc(w.age)}${w.indoor ? ', в помещении' : ''}</p>
         ${point}
         <div class="meta">
-          <span class="who"><span class="stack-ava">${people.slice(0, 4).map(m => ava(m.name, m.hue, 'xs')).join('')}${going ? myAva('xs') : ''}</span>${n} ${plural(n, ['идёт', 'идут', 'идут'])}${mine && !preview ? ', вы организатор' : going && !mine ? ', вы тоже' : ''}</span>
+          <span class="who"><span class="stack-ava">${people.slice(0, 4).map(m => ava(m.name, m.hue, 'xs')).join('')}${going ? myAva('xs') : ''}</span>${off ? (mine ? 'Вы отменили прогулку' : 'Организатор отменила прогулку') : `${n} ${plural(n, ['идёт', 'идут', 'идут'])}${mine && !preview ? ', вы организатор' : going && !mine ? ', вы тоже' : ''}`}</span>
           ${action}
         </div>
       </div>
@@ -667,7 +669,7 @@
   };
 
   const chatTitle = id => {
-    if (id.startsWith('g-')) { const w = allWalks().find(x => 'g-' + x.id === id); return { title: w ? w.title : chatTitles[id] || 'Прогулка', sub: 'Чат прогулки', to: 'в чат прогулки', hue: 45 }; }
+    if (id.startsWith('g-')) { const w = allWalks().find(x => 'g-' + x.id === id); return { title: w ? w.title : chatTitles[id] || 'Прогулка', sub: w && w.cancelled ? 'Прогулка отменена · чат открыт ещё сутки' : 'Чат прогулки', to: 'в чат прогулки', hue: 45 }; }
     const m = momById(id); return { title: m ? m.name : 'Мама', sub: m ? [m.kidNote, zoneName(m.zone)].filter(Boolean).join(', ') : '', to: m ? 'для ' + m.gen : '', hue: m ? m.hue : 0 };
   };
   const groupPic = `<span class="ava" style="--ab:var(--pine-soft);--af:var(--pine)" aria-hidden="true">${I.walks}</span>`;
@@ -1065,7 +1067,7 @@
   // Главная — Dashboard: one glance at each section, then leave to it. Nothing is edited here; the status opens its own sheet.
   // Опрос: меню с разделами (6 ответов) вместо карты (3) и ленты (3); 4–5 разделов, выделенная кнопка поиска.
   V.home = () => {
-    const next = allWalks().filter(w => S.going.includes(w.id) || w.host === 'me').sort((a, b) => a.day - b.day || a.time.localeCompare(b.time))[0];
+    const next = allWalks().filter(w => !w.cancelled && (S.going.includes(w.id) || w.host === 'me')).sort((a, b) => a.day - b.day || a.time.localeCompare(b.time))[0];
     const reqs = S.requestsIn.filter(r => !S.blocked.includes(r.mom)).length;
     const unread = Object.entries(S.unread).filter(([k]) => !S.blocked.includes(k)).reduce((n, [, v]) => n + (v || 0), 0);
     const all = D.checklist.flatMap(g => g.items), done = all.filter(i => S.done[i.id]).length;
@@ -1171,7 +1173,7 @@
     };
     const body = list.length ? days.map(d => `<p class="day">${dayLabel(d)}</p><div class="group">${list.filter(w => w.day === d).map(w => walkItem(w)).join('')}</div>`).join('')
       : `<div class="group"><div class="empty"><h3>${empties[tab][0]}</h3><p>${empties[tab][1]}</p>${empties[tab][2]}</div></div>`;
-    const mine = allWalks().filter(w => S.going.includes(w.id) || w.host === 'me').sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
+    const mine = allWalks().filter(w => !w.cancelled && (S.going.includes(w.id) || w.host === 'me')).sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
     const out = D.walkingNow.filter(w => !S.blocked.includes(w.mom)).length;
     // Inbox page with a summary rail from 1280px; on smaller screens the rail is hidden and «Мои» covers the same list.
     const rail = `<aside class="rail" aria-label="Коротко о ваших прогулках">
@@ -1252,7 +1254,7 @@
         ${group ? '' : iconBtn('chat-menu', 'Показать действия', I.dots, `data-id="${esc(id)}" aria-haspopup="dialog"`, 'tip-end')}
       </div>
       ${S.safetySeen[id] ? '' : `<div class="note" style="margin:12px 16px 0">${I.shield}<div class="grow">Первую встречу назначайте днём в людном месте. Не отправляйте адрес и номер квартиры.<button class="btn sm ghost" data-act="safety-ok" data-id="${esc(id)}">Скрыть подсказку</button></div></div>`}
-      <div class="msgs" id="msgs">${msgs || '<div class="empty"><h3>Сообщений пока нет</h3><p>Напишите, когда вы обычно гуляете, и договоритесь о месте.</p></div>'}</div>
+      <div class="msgs" id="msgs">${msgs || `<div class="empty"><h3>Сообщений пока нет</h3><p>${id.startsWith('g-') && (allWalks().find(w => 'g-' + w.id === id) || {}).cancelled ? 'Прогулку отменили. Здесь можно договориться о другом дне.' : 'Напишите, когда вы обычно гуляете, и договоритесь о месте.'}</p></div>`}</div>
       <form class="send" data-form="send" data-id="${esc(id)}">
         <label for="msg">Сообщение ${esc(c.to)}</label>
         <input class="input" id="msg" data-chat="${esc(id)}" autocomplete="off" value="${esc(S.msgDraft[id] || '')}" enterkeyhint="send">
@@ -2358,13 +2360,13 @@
     'wd-day': el => setWalkDraft('day', el.dataset.v, el),
     'wd-age': el => setWalkDraft('age', el.dataset.v, el),
     'wd-indoor': el => { S.walkDraft.indoor = !S.walkDraft.indoor; S.walkDraft.dirty = true; el.setAttribute('aria-checked', S.walkDraft.indoor); save(); refreshPreview(); },
-    // Your own walk: cancelled after a confirmation that names it; it leaves every list, with its chat.
+    // Your own walk: cancelled after a confirmation that names it. It stays marked for those who signed up, and its chat stays.
     'walk-cancel': el => {
       const w = S.myWalks.find(x => x.id === el.dataset.id);
       if (!w) return;
       const others = (w.going || []).filter(id => id !== 'me').length;
       openSheet(`<h2 id="sheet-title">Отменить прогулку «${esc(w.title)}»?</h2>
-        <p>${esc(dayLabel(w.day))}, ${esc(w.time)}. Прогулка пропадёт из списка у всех мам вместе с чатом прогулки.${others ? ` ${plural(others, ['Записалась', 'Записались', 'Записались'])} ещё ${others} ${plural(others, ['мама', 'мамы', 'мам'])} — ${others === 1 ? 'она увидит' : 'они увидят'}, что прогулку отменили.` : ''}</p>
+        <p>${esc(dayLabel(w.day))}, ${esc(w.time)}. Записаться на неё больше будет нельзя.${others ? ` ${plural(others, ['Записалась', 'Записались', 'Записались'])} ещё ${others} ${plural(others, ['мама', 'мамы', 'мам'])} — ${others === 1 ? 'она увидит' : 'они увидят'}, что прогулку отменили.` : ''} Чат прогулки останется ещё на сутки: в нём можно договориться о другом дне.</p>
         <div class="btns"><button class="btn ghost" data-act="close-sheet" id="sheet-cancel">Оставить прогулку</button><button class="btn danger" data-act="walk-cancel-confirm" data-id="${esc(w.id)}">Отменить прогулку</button></div>`, '#sheet-cancel', 'dialog');
     },
     'walk-cancel-confirm': async el => {
@@ -2374,11 +2376,22 @@
         catch (e) { if (e.status !== 404) { toast(apiErr(e)); return; } }
         await syncNearby();
       }
-      S.myWalks = S.myWalks.filter(w => w.id !== id); S.going = S.going.filter(x => x !== id);
-      delete S.chats['g-' + id]; delete S.unread['g-' + id]; save();
-      closeSheet(true); rerender();
+      const w = S.myWalks.find(x => x.id === id);
+      if (w) w.cancelled = true;
+      save(); closeSheet(true); rerender();
       (document.querySelector('[data-act="wtab"][aria-pressed="true"]') || view).focus({ preventScroll: true });
-      toast('Прогулка отменена');
+      toast('Прогулка отменена. Чат прогулки остаётся — в нём можно договориться о другом дне.', { to: 'chat-g-' + id, label: 'Открыть чат' });
+    },
+    // A cancelled walk she signed up for: off her list (and out of its chat).
+    'walk-hide': async el => {
+      const id = el.dataset.id;
+      if (API.on) {
+        try { await api('DELETE', `walks/${encodeURIComponent(id)}/going`); } catch (e) { if (e.status !== 404) { toast(apiErr(e)); return; } }
+        await syncNearby();
+      }
+      S.going = S.going.filter(x => x !== id); save();
+      rerender(); (document.querySelector('[data-act="wtab"][aria-pressed="true"]') || view).focus({ preventScroll: true });
+      toast('Прогулка убрана из списка');
     },
     'discard-walk': () => { S.walkDraft = null; save(); render(); toast('Черновик очищен'); },
     'create-walk': () => {

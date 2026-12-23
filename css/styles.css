@@ -337,6 +337,9 @@ fieldset.field > legend { padding: 0; }
 .walk { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--line); }
 .walk:last-child { border-bottom: 0; }
 .walk time { font: 600 var(--fs-h4)/1.25 var(--display); letter-spacing: -0.02em; white-space: nowrap; }
+/* A cancelled walk: dimmed, with a plain word above the title (red stays for safety). */
+.walk.off time, .walk.off h3 { color: var(--muted); }
+.walk .off-mark { display: block; font-size: var(--fs-meta); font-weight: 600; }
 .walk h3 { margin: 0; font-size: var(--fs-body); font-weight: 600; line-height: 1.3; }
 .walk p { margin: 4px 0 8px; font-size: var(--fs-2nd); color: var(--muted); }
 .walk .meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
